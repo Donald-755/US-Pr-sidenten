@@ -49,6 +49,6 @@ Gestaltet im Stil der US-Regierung mit Neobrutalismus-Elementen. Läuft als Web-
 ## Hinweise
 
 - **Fortschritt** liegt nur auf diesem Gerät. Wenn du die App vom Homescreen löschst, ist auch der Fortschritt weg – mach vorher unter **Start → Backup** eine Sicherung (Code in die Notizen kopieren).
-- **Änderungen/Updates:** Datei im Repo ersetzen und in `sw.js` die Zeile `const CACHE = "potus-v11";` hochzählen (z. B. `potus-v12`). Danach die App einmal schließen und neu öffnen.
+- **Änderungen/Updates:** Datei im Repo ersetzen und in `sw.js` die Zeile `const CACHE = "potus-v12";` hochzählen (z. B. `potus-v13`). Danach die App einmal schließen und neu öffnen.
 - **Fakten anpassen:** alles steht in `data.js` – Präsidenten/Fakten, Vizepräsidenten (`VPS`) und Zeitstrahl-Ereignisse (`EVENTS`).
 - Grover Cleveland (22 & 24) und Donald Trump (45 & 47) haben jeweils zwei Einträge, weil sie zwei nicht aufeinanderfolgende Amtszeiten hatten. Stand der Daten: November 2026.
