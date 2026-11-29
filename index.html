@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>POTUS Study Guide</title>
+  <meta name="description" content="Lerne alle US-Präsidenten: Reihenfolge, Amtszeiten und Fakten.">
+  <meta name="theme-color" content="#0A2A5E">
+  <meta name="color-scheme" content="light only">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="POTUS">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="intro-on">
+  <div id="intro" aria-hidden="true">
+    <div class="in-stars"><i style="--d:0.25s">★</i><i style="--d:0.31s">★</i><i style="--d:0.37s">★</i><i style="--d:0.43s">★</i><i style="--d:0.49s">★</i><i style="--d:0.55s">★</i><i style="--d:0.61s">★</i><i style="--d:0.67s">★</i><i style="--d:0.73s">★</i><i style="--d:0.79s">★</i><i style="--d:0.85s">★</i><i style="--d:0.91s">★</i><i style="--d:0.97s">★</i></div>
+    <div class="in-seal"><span>★</span></div>
+    <div class="in-kicker">Official-ish Study Guide</div>
+    <div class="in-title">
+      <span class="in-w w1">Presidents</span>
+      <span class="in-w w2">of the</span>
+      <span class="in-w w3">U.S.A.</span>
+    </div>
+    <div class="in-counter">
+      <div class="in-num"><span class="in-no">Nr.</span><span id="inNum">1</span></div>
+      <div class="in-name" id="inName">George Washington</div>
+      <div class="in-years" id="inYears">1789</div>
+    </div>
+    <div class="in-stripes"><b style="--d:0.05s"></b><b style="--d:0.12s"></b><b style="--d:0.19s"></b><b style="--d:0.26s"></b><b style="--d:0.33s"></b><b style="--d:0.40s"></b><b style="--d:0.47s"></b></div>
+    <div class="in-skip">Tippen zum Überspringen</div>
+  </div>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="seal" aria-hidden="true"><span>★</span></div>
+      <div class="titles">
+        <div class="kicker">Official-ish Study Guide</div>
+        <h1 class="brand">Presidents <span>of the</span> U.S.A.</h1>
+      </div>
+    </div>
+    <div class="stripes" aria-hidden="true"></div>
+  </header>
+
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <nav class="tabbar" aria-label="Navigation">
+    <button data-route="home" class="tab"><span class="ti">★</span><span>Start</span></button>
+    <button data-route="cards" class="tab"><span class="ti">▣</span><span>Karten</span></button>
+    <button data-route="quiz" class="tab"><span class="ti">?</span><span>Quiz</span></button>
+    <button data-route="sort" class="tab"><span class="ti">⇅</span><span>Training</span></button>
+    <button data-route="lexikon" class="tab"><span class="ti">☰</span><span>Lexikon</span></button>
+  </nav>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true">
+      <button class="sheet-close" data-close aria-label="Schließen">✕</button>
+      <div id="sheet-content"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
