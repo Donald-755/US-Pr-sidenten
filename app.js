@@ -39,7 +39,7 @@
     marathon: { finished: 0, perfect: 0, best: {} },   // best: rangeId -> ms (nur fehlerfrei)
     streak: { count: 0, last: null, max: 0 },
     badges: {},                // id -> Datum
-    settings: { range: "all", cardDir: "num2name", sortSize: 5, hints: true }
+    settings: { range: "all", cardDir: "num2name", sortSize: 5, hints: true, theme: "classic" }
   });
   function hydrate(obj) {
     const d = defaultState();
@@ -98,7 +98,7 @@
     if (!fresh.length) return;
     fresh.forEach(b => state.badges[b.id] = today());
     save();
-    toast(`★ Abzeichen: ${fresh.map(b => b.name).join(", ")}`, 2800);
+    fresh.forEach(b => island(`Abzeichen: ${b.name}`, b.m.length <= 2 ? b.m : "★", 2600));
   }
 
   // ---------- Bereich-Filter ----------
@@ -191,6 +191,24 @@
   }
 
   let toastT;
+  // ---------- Dynamic-Island-Meldung ----------
+  const islQ = []; let islBusy = false;
+  function island(msg, icon = "★", ms = 2300) {
+    islQ.push({ msg, icon, ms });
+    if (!islBusy) islNext();
+  }
+  function islNext() {
+    const it = islQ.shift();
+    if (!it) { islBusy = false; return; }
+    islBusy = true;
+    const el = $("#island");
+    $("#islTxt").textContent = it.msg; $("#islIco").textContent = it.icon;
+    el.classList.add("show");
+    setTimeout(() => el.classList.add("wide"), 60);
+    setTimeout(() => el.classList.remove("wide"), 60 + it.ms);
+    setTimeout(() => { el.classList.remove("show"); setTimeout(islNext, 250); }, 60 + it.ms + 480);
+  }
+
   function toast(msg, ms = 1800) {
     const t = $("#toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms);
@@ -225,11 +243,11 @@
       <button class="btn gold block mt" id="doImp">Wiederherstellen</button>`);
     $("#copy").onclick = async () => {
       const ta = $("#exp");
-      try { await navigator.clipboard.writeText(code); toast("Code kopiert ✓"); }
+      try { await navigator.clipboard.writeText(code); island("Backup-Code kopiert", "✓"); }
       catch { ta.focus(); ta.select(); ta.setSelectionRange(0, code.length); toast("Code markiert – jetzt kopieren"); }
     };
     $("#doImp").onclick = () => {
-      try { importCode($("#imp").value); closeSheet(); go("home"); toast("Fortschritt wiederhergestellt ✓"); }
+      try { importCode($("#imp").value); closeSheet(); go("home"); island("Fortschritt wiederhergestellt", "✓"); }
       catch (e) { toast(e.message && e.message.length < 60 ? e.message : "Ungültiger Code", 2600); }
     };
   }
@@ -240,7 +258,7 @@
       <div class="btn-row"><button class="btn" id="noReset">Abbrechen</button><button class="btn red" id="doReset">Löschen</button></div>`);
     $("#noReset").onclick = closeSheet;
     $("#doReset").onclick = () => {
-      const s = state.settings; state = defaultState(); state.settings = s; save(); closeSheet(); renderHome(); toast("Fortschritt gelöscht");
+      const s = state.settings; state = defaultState(); state.settings = s; save(); closeSheet(); renderHome(); island("Fortschritt gelöscht", "↺");
     };
   }
 
@@ -363,7 +381,7 @@
         </div>
       </div>
       <div class="card-count">Diese Session: ${sessionCount} Karten · ${list.length} im Stapel</div>
-      <div class="btn-row grade-row" id="gradeRow" style="visibility:hidden">
+      <div class="btn-row" id="gradeRow" style="visibility:hidden">
         <button class="btn red" data-grade="0">✗ Nochmal</button>
         <button class="btn green" data-grade="1">✓ Gewusst</button>
       </div>`;
@@ -483,7 +501,7 @@
   function renderQuizResult() {
     const score = quiz.results.filter(Boolean).length;
     if (!quiz.saved) {
-      state.quiz.rounds++; state.quiz.best = Math.max(state.quiz.best, score); quiz.saved = true; save(); checkBadges();
+      state.quiz.rounds++; state.quiz.best = Math.max(state.quiz.best, score); quiz.saved = true; save(); island(`Quiz: ${score}/${QLEN} richtig`, score === QLEN ? "★" : "?"); checkBadges();
     }
     const msg = score === 10 ? "Hail to the Chief! Perfekt." : score >= 8 ? "Stark – fast Kabinettsreife." : score >= 5 ? "Solide. Weiter so!" : "Übung macht den Präsidenten.";
     const wrong = quiz.qs.filter((_, i) => !quiz.results[i]).map(q => q.p);
@@ -561,7 +579,7 @@
     const check = $("#check"); if (check) check.onclick = () => {
       g.checked = true;
       const ok = g.placed.every((p, i) => p.n === correctOrder[i].n);
-      state.sort.played++; if (ok) state.sort.perfect++;
+      state.sort.played++; if (ok) { state.sort.perfect++; island("Perfekte Reihenfolge", "⇅"); }
       g.placed.forEach((p, i) => grade(p.n, p.n === correctOrder[i].n));
       renderSort();
       $("#sortFb").innerHTML = `<div class="box ${ok ? "fb-ok" : "fb-warn"}" style="margin-bottom:16px">
@@ -697,7 +715,7 @@
         state.marathon.perfect++;
         if (!state.marathon.best[m.rid] || time < state.marathon.best[m.rid]) { state.marathon.best[m.rid] = time; record = true; }
       }
-      save(); checkBadges();
+      save(); island(perfect ? (record ? `Neuer Rekord: ${fmtTime(time)}` : "Marathon fehlerfrei!") : `Marathon: ${fmtTime(time)}`, "»"); checkBadges();
       m.record = record;
     }
     const missed = m.log.filter(e => !e.ok).map(e => byN[e.n]);
@@ -973,6 +991,30 @@
   go(location.hash.slice(1) || "home");
   checkBadges();
 
+  // ---------- Insel-Position (Dynamic Island / Notch / ohne) ----------
+  (function islandPos() {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe);
+    const st = probe.offsetHeight; probe.remove();
+    const top = st >= 51 ? 11 : st >= 20 ? 6 : 8;    // Dynamic Island sitzt ca. 11 pt unter der Kante
+    document.documentElement.style.setProperty("--isl-top", top + "px");
+    document.documentElement.classList.toggle("has-island", st >= 51);
+  })();
+
+  // ---------- Classified-Modus ----------
+  function applyTheme() {
+    const cyber = state.settings.theme === "cyber";
+    document.documentElement.classList.toggle("cyber", cyber);
+    $$('meta[name="theme-color"]').forEach(m => m.setAttribute("content", cyber ? "#05080B" : "#0A2A5E"));
+    const cs = $('meta[name="color-scheme"]'); if (cs) cs.setAttribute("content", cyber ? "dark only" : "light only");
+  }
+  applyTheme();
+  $("#themeBtn").addEventListener("click", () => {
+    state.settings.theme = state.settings.theme === "cyber" ? "classic" : "cyber"; save(); applyTheme();
+    island(state.settings.theme === "cyber" ? "Classified-Modus aktiv" : "Standard-Modus", state.settings.theme === "cyber" ? ">_" : "★");
+  });
+
   // ---------- Feste Kopfzeile: Höhe messen ----------
   const topbar = $(".topbar");
   const setHead = () => document.documentElement.style.setProperty("--head-h", topbar.offsetHeight + "px");
@@ -1013,8 +1055,10 @@
       el.classList.add("out");
       setTimeout(() => { el.remove(); document.body.classList.remove("intro-on"); }, fast ? 380 : 620);
     };
+    const isl = $("#inIsland");
+    const tIsl = setTimeout(() => isl && isl.classList.add("shrink"), OUT - 450);
     const t1 = setTimeout(() => finish(false), OUT);
-    el.addEventListener("click", () => { clearTimeout(t1); finish(true); });
+    el.addEventListener("click", () => { clearTimeout(t1); clearTimeout(tIsl); finish(true); });
     void GONE;
   })();
 

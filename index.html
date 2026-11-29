@@ -17,9 +17,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-startup-image" href="splash-1206x2622.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
   <link rel="stylesheet" href="style.css">
+  <script>try{var s=JSON.parse(localStorage.getItem("potus-study-v1")||"{}");if(s.settings&&s.settings.theme==="cyber")document.documentElement.classList.add("cyber")}catch(e){}</script>
 </head>
 <body class="intro-on">
   <div id="intro" aria-hidden="true">
+    <div class="in-island" id="inIsland"><span class="isl-disc">★</span><span class="isl-txt">POTUS Study Guide</span><span class="isl-live"></span></div>
     <div class="in-stars"><i style="--d:0.25s">★</i><i style="--d:0.31s">★</i><i style="--d:0.37s">★</i><i style="--d:0.43s">★</i><i style="--d:0.49s">★</i><i style="--d:0.55s">★</i><i style="--d:0.61s">★</i><i style="--d:0.67s">★</i><i style="--d:0.73s">★</i><i style="--d:0.79s">★</i><i style="--d:0.85s">★</i><i style="--d:0.91s">★</i><i style="--d:0.97s">★</i></div>
     <div class="in-seal"><span>★</span></div>
     <div class="in-kicker">Official-ish Study Guide</div>
@@ -43,6 +45,7 @@
         <div class="kicker">Official-ish Study Guide</div>
         <h1 class="brand">Presidents <span>of the</span> U.S.A.</h1>
       </div>
+      <button class="theme-btn" id="themeBtn" aria-label="Classified-Modus umschalten"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M6.5 9.5l3 2.5-3 2.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/><path d="M12 15h5" stroke="currentColor" stroke-width="2.4"/></svg></button>
     </div>
     <div class="stripes" aria-hidden="true"></div>
   </header>
@@ -66,6 +69,7 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
+  <div id="island" class="island" aria-live="polite"><span class="isl-disc" id="islIco">★</span><span class="isl-txt" id="islTxt"></span></div>
 
   <script src="data.js"></script>
   <script src="app.js"></script>
