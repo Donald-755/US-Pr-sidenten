@@ -9,6 +9,7 @@ Gestaltet im Stil der US-Regierung mit Neobrutalismus-Elementen. Läuft als Web-
 - **Training → Ordnen**: Präsidenten in die richtige Reihenfolge tippen
 - **Training → Marathon**: alle 47 (oder ein Bereich) der Reihe nach eintippen, mit Stoppuhr, Fehlerzähler, Tipps und Rekord
 - **Lexikon → Liste**: Suche nach Name, Nummer, Jahr, Stichwort oder Vizepräsident
+- **Lexikon → Statistik**: häufigste Vor- und Nachnamen, Parteien, Alter, Geburtsstaaten, Rekorde und Kurioses
 - **Lexikon → Zeitstrahl**: 1776 bis heute mit Epochen, wichtigen Ereignissen und Amtsdauer als Balken
 
 **Extras:** Intro-Animation beim Start (Tippen überspringt) · Präsident des Tages · 15 Abzeichen/Orden · Backup-Code zum Sichern und Wiederherstellen
@@ -29,7 +30,7 @@ Gestaltet im Stil der US-Regierung mit Neobrutalismus-Elementen. Läuft als Web-
 1. ZIP-Datei in der **Dateien**-App antippen → sie wird automatisch entpackt.
 2. Im neuen Repo auf **uploading an existing file** (bzw. **Add file → Upload files**) tippen.
 3. **Alle Dateien** aus dem entpackten Ordner auswählen (alle liegen auf einer Ebene, keine Unterordner nötig):
-   `index.html, style.css, app.js, data.js, sw.js, manifest.webmanifest, apple-touch-icon.png, icon-192.png, icon-512.png, README.md`
+   `index.html, style.css, app.js, data.js, sw.js, manifest.webmanifest, apple-touch-icon.png, icon-192.png, icon-512.png, splash-1206x2622.png, README.md`
 4. Unten **Commit changes**.
 
 ### 3. GitHub Pages einschalten
@@ -48,6 +49,6 @@ Gestaltet im Stil der US-Regierung mit Neobrutalismus-Elementen. Läuft als Web-
 ## Hinweise
 
 - **Fortschritt** liegt nur auf diesem Gerät. Wenn du die App vom Homescreen löschst, ist auch der Fortschritt weg – mach vorher unter **Start → Backup** eine Sicherung (Code in die Notizen kopieren).
-- **Änderungen/Updates:** Datei im Repo ersetzen und in `sw.js` die Zeile `const CACHE = "potus-v5";` hochzählen (z. B. `potus-v6`). Danach die App einmal schließen und neu öffnen.
+- **Änderungen/Updates:** Datei im Repo ersetzen und in `sw.js` die Zeile `const CACHE = "potus-v9";` hochzählen (z. B. `potus-v10`). Danach die App einmal schließen und neu öffnen.
 - **Fakten anpassen:** alles steht in `data.js` – Präsidenten/Fakten, Vizepräsidenten (`VPS`) und Zeitstrahl-Ereignisse (`EVENTS`).
 - Grover Cleveland (22 & 24) und Donald Trump (45 & 47) haben jeweils zwei Einträge, weil sie zwei nicht aufeinanderfolgende Amtszeiten hatten. Stand der Daten: November 2026.

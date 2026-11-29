@@ -1,9 +1,9 @@
 // Service Worker: macht die App offline nutzbar.
 // Bei Änderungen an der App die Versionsnummer erhöhen!
-const CACHE = "potus-v5";
+const CACHE = "potus-v9";
 const ASSETS = [
   "./", "./index.html", "./style.css", "./data.js", "./app.js",
-  "./manifest.webmanifest", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png"
+  "./manifest.webmanifest", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "./splash-1206x2622.png"
 ];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

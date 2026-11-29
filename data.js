@@ -325,3 +325,22 @@ const EVENTS = [
   { y: 2008, t: "Weltfinanzkrise" },
   { y: 2020, t: "COVID-19-Pandemie" }
 ];
+
+// Alter bei Amtsantritt (je Amtszeit, in Jahren)
+const AGES = { 1:57, 2:61, 3:57, 4:57, 5:58, 6:57, 7:61, 8:54, 9:68, 10:51, 11:49, 12:64, 13:50, 14:48, 15:65, 16:52,
+  17:56, 18:46, 19:54, 20:49, 21:51, 22:47, 23:55, 24:55, 25:54, 26:42, 27:51, 28:56, 29:55, 30:51, 31:54, 32:51,
+  33:60, 34:62, 35:43, 36:55, 37:56, 38:61, 39:52, 40:69, 41:64, 42:46, 43:54, 44:47, 45:70, 46:78, 47:78 };
+
+// Geburts-Bundesstaat je Person
+const BIRTHSTATE = { washington:"Virginia", jadams:"Massachusetts", jefferson:"Virginia", madison:"Virginia", monroe:"Virginia",
+  jqadams:"Massachusetts", jackson:"South Carolina", vanburen:"New York", whharrison:"Virginia", tyler:"Virginia",
+  polk:"North Carolina", taylor:"Virginia", fillmore:"New York", pierce:"New Hampshire", buchanan:"Pennsylvania",
+  lincoln:"Kentucky", ajohnson:"North Carolina", grant:"Ohio", hayes:"Ohio", garfield:"Ohio", arthur:"Vermont",
+  cleveland:"New Jersey", bharrison:"Ohio", mckinley:"Ohio", troosevelt:"New York", taft:"Ohio", wilson:"Virginia",
+  harding:"Ohio", coolidge:"Vermont", hoover:"Iowa", froosevelt:"New York", truman:"Missouri", eisenhower:"Texas",
+  kennedy:"Massachusetts", ljohnson:"Texas", nixon:"California", ford:"Nebraska", carter:"Georgia", reagan:"Illinois",
+  ghwbush:"Massachusetts", clinton:"Arkansas", gwbush:"Connecticut", obama:"Hawaii", trump:"New York", biden:"Pennsylvania" };
+
+// Taufname, wo er vom bekannten Vornamen abweicht
+const GIVEN = { grant:"Hiram", cleveland:"Stephen", wilson:"Thomas", coolidge:"John", eisenhower:"David",
+  carter:"James", clinton:"William", biden:"Joseph" };

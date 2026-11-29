@@ -23,6 +23,13 @@
   let timers = [];
   const clearTimers = () => { timers.forEach(clearInterval); timers = []; };
 
+  // ---------- Piktogramme (SVG, Farbe folgt dem Text) ----------
+  const ICON = {
+    backup: `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l3 3v15H4z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M8 3v6h8V3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><rect x="7.5" y="13" width="9" height="8" fill="currentColor"/></svg>`,
+    stats: `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/><rect x="4.5" y="12" width="4" height="7" fill="currentColor"/><rect x="10" y="5" width="4" height="14" fill="currentColor"/><rect x="15.5" y="9" width="4" height="10" fill="currentColor"/></svg>`,
+    reset: `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/><path d="M4 3v5h5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="miter" stroke-linecap="square"/></svg>`
+  };
+
   // ---------- Persistenz ----------
   const KEY = "potus-study-v1";
   const defaultState = () => ({
@@ -95,12 +102,18 @@
   }
 
   // ---------- Bereich-Filter ----------
+  const ERAS = [
+    { a: 1, b: 7, label: "Gründerzeit & frühe Republik", short: "Gründerzeit" },
+    { a: 8, b: 15, label: "Vor dem Bürgerkrieg", short: "Vorkriegszeit" },
+    { a: 16, b: 21, label: "Bürgerkrieg & Reconstruction", short: "Bürgerkrieg" },
+    { a: 22, b: 27, label: "Gilded Age & Progressive Era", short: "Gilded Age" },
+    { a: 28, b: 33, label: "Weltkriege & Depression", short: "Weltkriege" },
+    { a: 34, b: 41, label: "Kalter Krieg", short: "Kalter Krieg" },
+    { a: 42, b: 47, label: "Moderne", short: "Moderne" }
+  ];
   const RANGES = [
     { id: "all", label: "Alle 47", a: 1, b: 47 },
-    { id: "r1", label: "1–12", a: 1, b: 12 },
-    { id: "r2", label: "13–24", a: 13, b: 24 },
-    { id: "r3", label: "25–36", a: 25, b: 36 },
-    { id: "r4", label: "37–47", a: 37, b: 47 },
+    ...ERAS.map((x, i) => ({ id: "e" + (i + 1), label: `${x.short} · ${x.a}–${x.b}`, a: x.a, b: x.b })),
     { id: "weak", label: "★ Schwächen", a: 1, b: 47 }
   ];
   const curRange = (noWeak) => {
@@ -122,6 +135,7 @@
       `<button class="chip ${active === r.id ? "on" : ""}" data-range="${r.id}">${r.label}</button>`).join("")}</div>`;
   }
   function bindRange(rerender) {
+    const on = $(".chips .chip.on[data-range]", view); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "center" });
     $$("[data-range]", view).forEach(b => b.onclick = () => { state.settings.range = b.dataset.range; save(); rerender(); });
   }
 
@@ -199,7 +213,7 @@
   function openBackup() {
     const code = exportCode();
     openSheet(`
-      <span class="eyebrow">Backup</span>
+      <span class="eyebrow">${ICON.backup} Backup</span>
       <h3 class="section-title" style="font-size:22px">Fortschritt sichern</h3>
       <p class="section-sub">Kopiere den Code und bewahre ihn z. B. in den Notizen auf. Damit kannst du deinen Fortschritt nach dem Löschen der App oder auf einem neuen iPhone wiederherstellen.</p>
       <textarea class="code" id="exp" readonly rows="4">${esc(code)}</textarea>
@@ -279,7 +293,7 @@
         <button class="mode navy" data-route="cards"><span class="mi">▣</span><span><div class="mt">Karteikarten</div><div class="md">Nummer ↔ Name + Fakten</div></span></button>
         <button class="mode red" data-route="quiz"><span class="mi">?</span><span><div class="mt">Quiz</div><div class="md">10 Fragen, Multiple Choice</div></span></button>
         <button class="mode gold" data-route="sort"><span class="mi">⇅</span><span><div class="mt">Ordnen</div><div class="md">Richtige Reihenfolge finden</div></span></button>
-        <button class="mode" data-route="marathon"><span class="mi">⏱</span><span><div class="mt">Marathon</div><div class="md">Alle 47 der Reihe nach</div></span></button>
+        <button class="mode" data-route="marathon"><span class="mi">»</span><span><div class="mt">Marathon</div><div class="md">Alle 47 der Reihe nach</div></span></button>
         <button class="mode" data-route="lexikon"><span class="mi">☰</span><span><div class="mt">Lexikon</div><div class="md">Alle Präsidenten im Überblick</div></span></button>
         <button class="mode navy" data-route="timeline"><span class="mi">┃</span><span><div class="mt">Zeitstrahl</div><div class="md">1776 bis heute mit Ereignissen</div></span></button>
       </div>
@@ -306,7 +320,7 @@
 
       <div class="center mt">
         <span class="small muted">Quiz-Runden: ${state.quiz.rounds} · Bestwert: ${state.quiz.best}/10 · Ordnen perfekt: ${state.sort.perfect}/${state.sort.played}${state.marathon.best.all ? ` · Marathon-Rekord: ${fmtTime(state.marathon.best.all)}` : ""}</span>
-        <div class="btn-row mt"><button class="btn sm" id="backup">⇩ Backup</button><button class="btn sm" id="reset">Zurücksetzen</button></div>
+        <div class="btn-row mt"><button class="btn sm" id="backup">${ICON.backup} Backup</button><button class="btn sm" id="reset">${ICON.reset} Zurücksetzen</button></div>
       </div>`;
 
     $$("[data-pres]", view).forEach(b => b.onclick = () => showPres(+b.dataset.pres));
@@ -349,7 +363,7 @@
         </div>
       </div>
       <div class="card-count">Diese Session: ${sessionCount} Karten · ${list.length} im Stapel</div>
-      <div class="btn-row" id="gradeRow" style="visibility:hidden">
+      <div class="btn-row grade-row" id="gradeRow" style="visibility:hidden">
         <button class="btn red" data-grade="0">✗ Nochmal</button>
         <button class="btn green" data-grade="1">✓ Gewusst</button>
       </div>`;
@@ -492,7 +506,7 @@
   // ================================================================
   const trainSeg = active => `<div class="seg">
       <button data-route="sort" class="${active === "sort" ? "on" : ""}">⇅ Ordnen</button>
-      <button data-route="marathon" class="${active === "marathon" ? "on" : ""}">⏱ Marathon</button></div>`;
+      <button data-route="marathon" class="${active === "marathon" ? "on" : ""}">» Marathon</button></div>`;
   let sortGame = null;
   function newSort() {
     const list = pool();
@@ -705,18 +719,10 @@
   // ================================================================
   // LEXIKON & ZEITSTRAHL
   // ================================================================
-  const ERAS = [
-    { a: 1, b: 7, label: "Gründerzeit & frühe Republik" },
-    { a: 8, b: 15, label: "Vor dem Bürgerkrieg" },
-    { a: 16, b: 21, label: "Bürgerkrieg & Reconstruction" },
-    { a: 22, b: 27, label: "Gilded Age & Progressive Era" },
-    { a: 28, b: 33, label: "Weltkriege & Depression" },
-    { a: 34, b: 41, label: "Kalter Krieg" },
-    { a: 42, b: 47, label: "Moderne" }
-  ];
   const lexSeg = active => `<div class="seg">
       <button data-route="lexikon" class="${active === "lexikon" ? "on" : ""}">☰ Liste</button>
-      <button data-route="timeline" class="${active === "timeline" ? "on" : ""}">┃ Zeitstrahl</button></div>`;
+      <button data-route="timeline" class="${active === "timeline" ? "on" : ""}">┃ Zeitstrahl</button>
+      <button data-route="stats" class="${active === "stats" ? "on" : ""}">${ICON.stats} Statistik</button></div>`;
   let lexQuery = "";
   function renderLexikon() {
     view.innerHTML = `
@@ -733,7 +739,11 @@
       for (const era of ERAS) {
         const items = PRESIDENTS.filter(p => p.n >= era.a && p.n <= era.b && match(p));
         if (!items.length) continue;
-        html += `<div class="era-sep">${era.label}</div>`;
+        const ei = ERAS.indexOf(era) + 1;
+        html += `<div class="era-sep"><span>${era.label}</span></div>
+          <div class="era-act"><span class="muted small">Nr. ${era.a}–${era.b}</span>
+            <button class="chip" data-era-go="cards" data-era="e${ei}">▣ Lernen</button>
+            <button class="chip" data-era-go="quiz" data-era="e${ei}">? Quiz</button></div>`;
         html += items.map(p => `
           <button class="row" data-pres="${p.n}">
             <span class="num-badge sm">${p.n}</span>
@@ -742,6 +752,11 @@
           </button>`).join("");
       }
       $("#lexList").innerHTML = html || `<p class="muted center">Nichts gefunden.</p>`;
+      $$("[data-era-go]", view).forEach(b => b.onclick = () => {
+        state.settings.range = b.dataset.era; save();
+        if (b.dataset.eraGo === "quiz") quiz = null; else cur = null;
+        go(b.dataset.eraGo);
+      });
       $$("[data-pres]", view).forEach(b => b.onclick = () => showPres(+b.dataset.pres));
     };
     $("#q").addEventListener("input", e => { lexQuery = e.target.value; draw(); });
@@ -779,11 +794,159 @@
     $$("[data-pres]", view).forEach(b => b.onclick = () => showPres(+b.dataset.pres));
   }
 
+
+  // ================================================================
+  // STATISTIK
+  // ================================================================
+  let givenMode = false;
+  function renderStats() {
+    const persons = [...new Map(PRESIDENTS.map(p => [p.pid, p])).values()];   // 45 Personen
+    const first = p => givenMode && GIVEN[p.pid] ? GIVEN[p.pid] : p.name.split(" ")[0];
+    const last = p => p.name.split(" ").pop() === "Buren" ? "Van Buren" : p.name.split(" ").pop();
+    const count = (arr, key) => {
+      const m = new Map();
+      arr.forEach(x => { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
+      return [...m.entries()].map(([k, v]) => ({ k, v, n: v.length })).sort((a, b) => b.n - a.n || a.k.localeCompare(b.k));
+    };
+    const bars = (rows, opts = {}) => {
+      const max = Math.max(...rows.map(r => r.n));
+      return `<div class="sbars">${rows.map(r => `
+        <div class="sbar">
+          <div class="sb-l">${esc(r.k)}</div>
+          <div class="sb-track"><div class="sb-fill ${opts.cls ? opts.cls(r) : ""}" style="width:${Math.max(4, 100 * r.n / max)}%"></div></div>
+          <div class="sb-v">${opts.fmt ? opts.fmt(r.n) : r.n}</div>
+          ${opts.names ? `<div class="sb-names">${r.v.map(p => esc(p.name)).join(" · ")}</div>` : ""}
+        </div>`).join("")}</div>`;
+    };
+    const nowY = new Date().getFullYear() + new Date().getMonth() / 12;
+    const dur = p => (p.to ?? nowY) - p.from;
+    const partyKey = p => p.party.startsWith("Republican") ? "Republikaner" : p.party.startsWith("Democratic-") ? "Dem.-Rep."
+      : p.party.startsWith("Democratic") ? "Demokraten" : p.party.startsWith("National") ? "Nat. Union" : p.party === "Parteilos" ? "Parteilos" : p.party;
+    const pcls = r => r.k === "Republikaner" ? "R" : r.k === "Demokraten" ? "D" : "O";
+
+    const firstNames = count(persons, first).filter(r => r.n > 1);
+    const lastNames = count(persons, last).filter(r => r.n > 1);
+    const parties = count(PRESIDENTS, partyKey);
+    const partyYears = parties.map(r => ({ k: r.k, v: r.v, n: Math.round(r.v.reduce((s, p) => s + dur(p), 0)) })).sort((a, b) => b.n - a.n);
+    const states = count(persons, p => BIRTHSTATE[p.pid]);
+    const topStates = states.filter(r => r.n > 1);
+    const oneStates = states.filter(r => r.n === 1).map(r => r.k).sort();
+    const ages = PRESIDENTS.map(p => ({ p, a: AGES[p.n] }));
+    const avgAge = (ages.reduce((s, x) => s + x.a, 0) / ages.length).toFixed(1);
+    const youngest = [...ages].sort((a, b) => a.a - b.a).slice(0, 3);
+    const oldest = [...ages].sort((a, b) => b.a - a.a || b.p.n - a.p.n).slice(0, 3);
+    const ageBuckets = [["40–49", 40, 49], ["50–59", 50, 59], ["60–69", 60, 69], ["70+", 70, 99]]
+      .map(([k, lo, hi]) => ({ k, v: ages.filter(x => x.a >= lo && x.a <= hi).map(x => x.p), n: ages.filter(x => x.a >= lo && x.a <= hi).length }));
+    const centuries = [["18. Jh.", 1700], ["19. Jh.", 1800], ["20. Jh.", 1900], ["21. Jh.", 2000]]
+      .map(([k, c]) => { const v = PRESIDENTS.filter(p => p.from >= c && p.from < c + 100); return { k, v, n: v.length }; });
+    const presNames = new Set(PRESIDENTS.map(p => p.name));
+    const vpToPres = [...new Set(Object.values(VPS).flat())].filter(v => presNames.has(v));
+    const successors = ["John Tyler", "Millard Fillmore", "Andrew Johnson", "Chester A. Arthur", "Theodore Roosevelt", "Calvin Coolidge", "Harry S. Truman", "Lyndon B. Johnson", "Gerald Ford"];
+    const longestName = [...persons].sort((a, b) => b.name.replace(/[^A-Za-z]/g, "").length - a.name.replace(/[^A-Za-z]/g, "").length)[0];
+    const letters = count(persons, p => last(p)[0]).slice(0, 5);
+    const pChip = p => `<button class="chip" data-pres="${p.n}">${p.n} · ${esc(p.name)}</button>`;
+    const kpi = (v, l, cls = "") => `<div class="stat ${cls}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+
+    view.innerHTML = `
+      <h2 class="section-title">Statistik</h2>
+      ${lexSeg("stats")}
+      <div class="stats" style="margin-top:0">
+        ${kpi(TOTAL, "Amtszeiten", "gold")}${kpi(persons.length, "Personen")}${kpi(avgAge, "Ø Alter", "red")}
+      </div>
+
+      <section class="box mt">
+        <span class="eyebrow">Vornamen</span>
+        <h3 class="sub-h">Häufigste Vornamen</h3>
+        <div class="seg sm-seg">
+          <button data-gm="0" class="${givenMode ? "" : "on"}">Rufname</button>
+          <button data-gm="1" class="${givenMode ? "on" : ""}">Taufname</button>
+        </div>
+        ${bars(firstNames, { names: true })}
+        <p class="note">${givenMode ? "Taufnamen: z. B. Jimmy Carter = James, Bill Clinton = William, Calvin Coolidge = John, Woodrow Wilson = Thomas." : "So, wie die Präsidenten bekannt sind. Tippe auf „Taufname“ für die offiziellen Vornamen."}</p>
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Nachnamen</span>
+        <h3 class="sub-h">Doppelte Nachnamen</h3>
+        ${bars(lastNames, { names: true })}
+        <p class="note">Adams: Vater & Sohn · Bush: Vater & Sohn · Harrison: Großvater & Enkel · Roosevelt: entfernte Cousins (5. Grades) · Johnson: nicht verwandt.</p>
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Parteien</span>
+        <h3 class="sub-h">Amtszeiten nach Partei</h3>
+        ${bars(parties, { cls: pcls })}
+        <h3 class="sub-h mt">Jahre im Weißen Haus</h3>
+        ${bars(partyYears, { cls: pcls, fmt: n => n + " J." })}
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Alter</span>
+        <h3 class="sub-h">Alter bei Amtsantritt</h3>
+        ${bars(ageBuckets, { fmt: n => n + "×" })}
+        <div class="two mt">
+          <div><div class="mini-h">Jüngste</div>${youngest.map(x => `<div class="rec"><b>${x.a}</b> ${esc(x.p.name)}</div>`).join("")}</div>
+          <div><div class="mini-h">Älteste</div>${oldest.map(x => `<div class="rec"><b>${x.a}</b> ${esc(x.p.name)}${dup(x.p) ? ` <span class="muted">(${x.p.from})</span>` : ""}</div>`).join("")}</div>
+        </div>
+        <p class="note">Jüngster gewählter Präsident: John F. Kennedy (43). Theodore Roosevelt (42) rückte nach McKinleys Tod nach.</p>
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Herkunft</span>
+        <h3 class="sub-h">Geburtsstaaten</h3>
+        ${bars(topStates, { names: true })}
+        <p class="note"><b>Je einer:</b> ${oneStates.join(", ")}. Andrew Jacksons Geburtsort an der Grenze North/South Carolina ist umstritten (hier: South Carolina).</p>
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Amtszeit</span>
+        <h3 class="sub-h">Rekorde</h3>
+        <div class="recs">
+          <div class="rec-box"><div class="rv">12 J.</div><div class="rl">Längste Amtszeit<br><b>Franklin D. Roosevelt</b></div></div>
+          <div class="rec-box"><div class="rv">31 T.</div><div class="rl">Kürzeste Amtszeit<br><b>William Henry Harrison</b></div></div>
+          <div class="rec-box"><div class="rv">100</div><div class="rl">Am längsten gelebt<br><b>Jimmy Carter</b></div></div>
+          <div class="rec-box"><div class="rv">2</div><div class="rl">Nicht aufeinanderfolgende Amtszeiten<br><b>Cleveland & Trump</b></div></div>
+        </div>
+        <h3 class="sub-h mt">Amtsantritte pro Jahrhundert</h3>
+        ${bars(centuries)}
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Schicksal</span>
+        <h3 class="sub-h">Im Amt gestorben: 8</h3>
+        <div class="chipwrap">${[9, 12, 16, 20, 25, 29, 32, 35].map(n => pChip(byN[n])).join("")}</div>
+        <p class="note">Davon 4 ermordet: Lincoln, Garfield, McKinley, Kennedy. Einziger Rücktritt: Richard Nixon (1974).</p>
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Vizepräsidenten</span>
+        <h3 class="sub-h">Vom Vize zum Präsidenten: ${vpToPres.length}</h3>
+        <div class="chipwrap">${vpToPres.map(v => pChip(PRESIDENTS.find(p => p.name === v))).join("")}</div>
+        <p class="note">${successors.length} davon rückten ohne Wahl nach (Tod oder Rücktritt des Präsidenten). Gerald Ford wurde nie gewählt – weder als Vize noch als Präsident.</p>
+      </section>
+
+      <section class="box mt">
+        <span class="eyebrow">Kurioses</span>
+        <h3 class="sub-h">Buchstaben & mehr</h3>
+        <div class="mini-h">Häufigste Anfangsbuchstaben (Nachname)</div>
+        ${bars(letters, { names: true })}
+        <ul class="facts">
+          <li>Längster Name: <b>${esc(longestName.name)}</b></li>
+          <li>Friedensnobelpreis: 4 Präsidenten – T. Roosevelt, Wilson, Carter, Obama</li>
+          <li>Unverheiratet: nur James Buchanan</li>
+          <li>Später Oberster Richter: nur William Howard Taft</li>
+          <li>Ohne politisches Amt oder Militärlaufbahn zuvor: nur Donald Trump</li>
+        </ul>
+      </section>`;
+    $$("[data-pres]", view).forEach(b => b.onclick = () => showPres(+b.dataset.pres));
+    $$("[data-gm]", view).forEach(b => b.onclick = () => { givenMode = b.dataset.gm === "1"; const y = window.scrollY; renderStats(); window.scrollTo(0, y); });
+  }
+
   // ================================================================
   // Router
   // ================================================================
-  const routes = { home: renderHome, cards: renderCards, quiz: renderQuiz, sort: renderSort, marathon: renderMarathon, lexikon: renderLexikon, timeline: renderTimeline };
-  const tabOf = { sort: "sort", marathon: "sort", lexikon: "lexikon", timeline: "lexikon" };
+  const routes = { home: renderHome, cards: renderCards, quiz: renderQuiz, sort: renderSort, marathon: renderMarathon, lexikon: renderLexikon, timeline: renderTimeline, stats: renderStats };
+  const tabOf = { sort: "sort", marathon: "sort", lexikon: "lexikon", timeline: "lexikon", stats: "lexikon" };
   function go(route) {
     if (!routes[route]) route = "home";
     clearTimers();
@@ -802,13 +965,21 @@
     if (r.classList.contains("tab") && route === "sort" && lastTrain) route = lastTrain;
     if (r.classList.contains("tab") && route === "lexikon" && lastLex) route = lastLex;
     if (route === "sort" || route === "marathon") lastTrain = route;
-    if (route === "lexikon" || route === "timeline") lastLex = route;
+    if (route === "lexikon" || route === "timeline" || route === "stats") lastLex = route;
     go(route);
   });
   let lastTrain = null, lastLex = null;
   window.addEventListener("hashchange", () => { const r = location.hash.slice(1); if (routes[r]) go(r); });
   go(location.hash.slice(1) || "home");
   checkBadges();
+
+  // ---------- Feste Kopfzeile: Höhe messen ----------
+  const topbar = $(".topbar");
+  const setHead = () => document.documentElement.style.setProperty("--head-h", topbar.offsetHeight + "px");
+  setHead(); window.addEventListener("resize", setHead); window.addEventListener("load", setHead);
+  window.addEventListener("orientationchange", () => setTimeout(setHead, 300));
+  if (window.ResizeObserver) { try { new ResizeObserver(setHead).observe(topbar, { box: "border-box" }); } catch { new ResizeObserver(setHead).observe(topbar); } }
+  setTimeout(setHead, 600);
 
   // ---------- Intro-Animation (~5 s, Tippen überspringt) ----------
   (function intro() {
