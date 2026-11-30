@@ -608,3 +608,10 @@ body.intro-on { overflow: hidden; }
 .ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
 .seg button .ico { margin-right: 2px; }
 .eyebrow .ico { width: 1.1em; height: 1.1em; }
+
+/* ---------- Mehrfachauswahl & Kette ---------- */
+.sel-info { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--muted); margin: -4px 0 12px; }
+.chain-next { box-shadow: none; }
+.chain-next.first { background: var(--gold); color: #111; box-shadow: var(--sh-sm); }
+.chain-next.first .yr { color: #3d3000; }
+.mode:last-child:nth-child(odd) { grid-column: 1 / -1; min-height: 88px; }

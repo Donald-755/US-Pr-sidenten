@@ -36,7 +36,8 @@
     cards: {},                 // n -> { box: 0..5, ok, no, last }
     quiz: { answered: 0, correct: 0, best: 0, rounds: 0 },
     sort: { played: 0, perfect: 0 },
-    marathon: { finished: 0, perfect: 0, best: {} },   // best: rangeId -> ms (nur fehlerfrei)
+    marathon: { finished: 0, perfect: 0, best: {} },
+    chain: { best: {}, completed: 0 },   // best: rangeId -> ms (nur fehlerfrei)
     streak: { count: 0, last: null, max: 0 },
     badges: {},                // id -> Datum
     settings: { range: "all", cardDir: "num2name", sortSize: 5, hints: true }
@@ -44,7 +45,7 @@
   function hydrate(obj) {
     const d = defaultState();
     const s = Object.assign(d, obj || {});
-    for (const k of ["quiz", "sort", "marathon", "streak", "settings"]) s[k] = Object.assign(defaultState()[k], (obj || {})[k] || {});
+    for (const k of ["quiz", "sort", "marathon", "chain", "streak", "settings"]) s[k] = Object.assign(defaultState()[k], (obj || {})[k] || {});
     s.cards = (obj && typeof obj.cards === "object" && obj.cards) || {};
     s.badges = (obj && typeof obj.badges === "object" && obj.badges) || {};
     return s;
@@ -111,32 +112,51 @@
     { a: 34, b: 41, label: "Kalter Krieg", short: "Kalter Krieg" },
     { a: 42, b: 47, label: "Moderne", short: "Moderne" }
   ];
-  const RANGES = [
-    { id: "all", label: "Alle 47", a: 1, b: 47 },
-    ...ERAS.map((x, i) => ({ id: "e" + (i + 1), label: `${x.short} · ${x.a}–${x.b}`, a: x.a, b: x.b })),
-    { id: "weak", label: "★ Schwächen", a: 1, b: 47 }
-  ];
-  const curRange = (noWeak) => {
-    const r = RANGES.find(x => x.id === state.settings.range) || RANGES[0];
-    return noWeak && r.id === "weak" ? RANGES[0] : r;
+  // Mehrfachauswahl: settings.eras = ["e1","e3",…] (leer = alle), settings.weak = nur Schwächen
+  if (!Array.isArray(state.settings.eras)) {
+    const r = state.settings.range;
+    state.settings.eras = r && /^e\d$/.test(r) ? [r] : [];
+    state.settings.weak = r === "weak";
+  }
+  const eraOf = id => ERAS[+id.slice(1) - 1];
+  const selNums = () => {
+    const ids = state.settings.eras;
+    if (!ids.length) return PRESIDENTS.map(p => p.n);
+    return PRESIDENTS.filter(p => ids.some(id => { const x = eraOf(id); return x && p.n >= x.a && p.n <= x.b; })).map(p => p.n);
   };
+  const selKey = () => state.settings.eras.length ? [...state.settings.eras].sort().join("+") : "all";
   function pool() {
-    const r = curRange();
-    let list = PRESIDENTS.filter(p => p.n >= r.a && p.n <= r.b);
-    if (r.id === "weak") {
+    const nums = new Set(selNums());
+    let list = PRESIDENTS.filter(p => nums.has(p.n));
+    if (state.settings.weak) {
       const weak = list.filter(p => boxOf(p.n) < 4);
       list = weak.length >= 4 ? weak : list;
     }
     return list;
   }
   function rangeChips(noWeak) {
-    const active = curRange(noWeak).id;
-    return `<div class="chips">${RANGES.filter(r => !(noWeak && r.id === "weak")).map(r =>
-      `<button class="chip ${active === r.id ? "on" : ""}" data-range="${r.id}">${r.label}</button>`).join("")}</div>`;
+    const sel = state.settings.eras;
+    const n = selNums().length;
+    return `<div class="chips">
+      <button class="chip ${sel.length ? "" : "on"}" data-range="all">Alle 47</button>
+      ${ERAS.map((x, i) => `<button class="chip ${sel.includes("e" + (i + 1)) ? "on" : ""}" data-range="e${i + 1}">${x.short} · ${x.a}–${x.b}</button>`).join("")}
+      ${noWeak ? "" : `<button class="chip ${state.settings.weak ? "on" : ""}" data-range="weak">★ Schwächen</button>`}
+    </div>${sel.length > 1 ? `<div class="sel-info">${sel.length} Abschnitte · ${n} Präsidenten</div>` : ""}`;
   }
   function bindRange(rerender) {
     const on = $(".chips .chip.on[data-range]", view); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "center" });
-    $$("[data-range]", view).forEach(b => b.onclick = () => { state.settings.range = b.dataset.range; save(); rerender(); });
+    $$("[data-range]", view).forEach(b => b.onclick = () => {
+      const id = b.dataset.range, s = state.settings;
+      if (id === "all") s.eras = [];
+      else if (id === "weak") s.weak = !s.weak;
+      else {
+        s.eras = s.eras.includes(id) ? s.eras.filter(x => x !== id) : [...s.eras, id];
+        if (s.eras.length === ERAS.length) s.eras = [];
+      }
+      const sx = $(".chips", view) ? $(".chips", view).scrollLeft : 0;
+      save(); rerender();
+      const c = $(".chips", view); if (c) c.scrollLeft = sx;
+    });
   }
 
   // Gewichtete Auswahl: schwache Karten häufiger
@@ -256,7 +276,8 @@
     const mastered = masteredCount();
     const seen = PRESIDENTS.filter(p => boxOf(p.n) > 0).length;
     const acc = state.quiz.answered ? Math.round(100 * state.quiz.correct / state.quiz.answered) : 0;
-    const pct = Math.round(100 * PRESIDENTS.reduce((s, p) => s + boxOf(p.n), 0) / (TOTAL * 5));
+    const points = PRESIDENTS.reduce((s, p) => s + boxOf(p.n), 0);   // je Präsident 0–5 Punkte (= Level)
+    const pct = Math.round(100 * points / (TOTAL * 5));
     const streakAlive = state.streak.last === today() || state.streak.last === yesterday();
     const pod = presOfDay();
     const earned = BADGES.filter(b => state.badges[b.id]).length;
@@ -294,6 +315,7 @@
         <button class="mode red" data-route="quiz"><span class="mi">?</span><span><div class="mt">Quiz</div><div class="md">10 Fragen, Multiple Choice</div></span></button>
         <button class="mode gold" data-route="sort"><span class="mi">⇅</span><span><div class="mt">Ordnen</div><div class="md">Richtige Reihenfolge finden</div></span></button>
         <button class="mode" data-route="marathon"><span class="mi">»</span><span><div class="mt">Marathon</div><div class="md">Alle 47 der Reihe nach</div></span></button>
+        <button class="mode red" data-route="chain"><span class="mi">↻</span><span><div class="mt">Kette</div><div class="md">So weit du kommst – dann von vorne</div></span></button>
         <button class="mode" data-route="lexikon"><span class="mi">☰</span><span><div class="mt">Lexikon</div><div class="md">Alle Präsidenten im Überblick</div></span></button>
         <button class="mode navy" data-route="timeline"><span class="mi">┃</span><span><div class="mt">Zeitstrahl</div><div class="md">1776 bis heute mit Ereignissen</div></span></button>
       </div>
@@ -506,7 +528,8 @@
   // ================================================================
   const trainSeg = active => `<div class="seg">
       <button data-route="sort" class="${active === "sort" ? "on" : ""}">⇅ Ordnen</button>
-      <button data-route="marathon" class="${active === "marathon" ? "on" : ""}">» Marathon</button></div>`;
+      <button data-route="marathon" class="${active === "marathon" ? "on" : ""}">» Marathon</button>
+      <button data-route="chain" class="${active === "chain" ? "on" : ""}">↻ Kette</button></div>`;
   let sortGame = null;
   function newSort() {
     const list = pool();
@@ -596,20 +619,46 @@
     for (const [k, v] of Object.entries(nick)) add(k, v);
     return map;
   })();
+  // Gemeinsame Namenserkennung
+  function matchName(raw) {
+    const v = norm(raw);
+    if (!v) return { empty: true };
+    const exact = UNIQUE_NAMES.find(nm => norm(nm) === v);
+    const names = exact ? new Set([exact]) : ALIASES.get(v);
+    if (names && names.size > 1) return { amb: true };
+    return { name: names ? [...names][0] : null };
+  }
+  function bindSugg(input, sugg, onPick) {
+    const draw = () => {
+      const v = norm(input.value);
+      if (!state.settings.hints || v.length < 3) { sugg.innerHTML = ""; return; }
+      const hits = UNIQUE_NAMES.filter(nm => norm(nm).split(" ").some(t => t.startsWith(v)) || norm(nm).startsWith(v)).slice(0, 4);
+      sugg.innerHTML = hits.map(h => `<button class="chip" data-s="${esc(h)}">${esc(h)}</button>`).join("");
+      $$("[data-s]", sugg).forEach(b => b.onclick = () => onPick(b.dataset.s));
+    };
+    input.addEventListener("input", draw);
+  }
+  const wrongMsg = name => name ? `✗ ${name} war Nr. ${PRESIDENTS.filter(x => x.name === name).map(x => x.n).join(" & ")}` : "✗ Nicht erkannt / falsch";
+  const shake = input => { input.value = ""; input.classList.remove("shake"); void input.offsetWidth; input.classList.add("shake"); };
+
   let mara = null;
   function newMarathon() {
-    const r = curRange(true);
-    mara = { rid: r.id, a: r.a, b: r.b, n: r.a, errors: 0, misses: 0, hint: 0, triesHere: 0, start: 0, end: 0, log: [] };
+    const seq = selNums();
+    mara = { key: selKey(), seq, i: 0, errors: 0, misses: 0, hint: 0, triesHere: 0, start: 0, end: 0, gaveUp: false, log: [] };
+  }
+  function startClock(m) {
+    if (!m.start) m.start = Date.now();
+    if (!timers.length) timers.push(setInterval(() => { const t = $("#mTime"); if (t) t.textContent = fmtTime(Date.now() - m.start); }, 1000));
   }
   function renderMarathon() {
     clearTimers();
-    if (!mara || mara.rid !== curRange(true).id) newMarathon();
+    if (!mara || mara.key !== selKey()) newMarathon();
     const m = mara;
     if (m.end) return renderMarathonResult();
-    const total = m.b - m.a + 1, done = m.n - m.a;
-    const p = byN[m.n];
+    const total = m.seq.length, done = m.i;
+    const p = byN[m.seq[m.i]];
     const hintTxt = m.hint ? p.name.split(" ").map(w => w.slice(0, m.hint) + "·".repeat(Math.max(0, w.length - m.hint))).join(" ") : "";
-    const best = state.marathon.best[m.rid];
+    const best = state.marathon.best[m.key];
     view.innerHTML = `
       <h2 class="section-title">Training</h2>
       ${trainSeg("marathon")}
@@ -622,7 +671,7 @@
       </div>
       ${best ? `<div class="small muted center" style="margin-top:8px;font-family:var(--mono)">Fehlerfrei-Rekord: ${fmtTime(best)}</div>` : ""}
       <div class="box mt">
-        <div class="mara-q"><span class="num-badge">${m.n}</span><span>Wer war der <b>${m.n}.</b> Präsident?</span></div>
+        <div class="mara-q"><span class="num-badge">${p.n}</span><span>Wer war der <b>${p.n}.</b> Präsident?</span></div>
         ${hintTxt ? `<div class="hint">${esc(hintTxt)}</div>` : ""}
         <form id="mForm" autocomplete="off">
           <input class="search" id="mIn" type="text" placeholder="Name eingeben…" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
@@ -633,87 +682,181 @@
           <button class="btn sm" id="mSkip">Auflösen</button>
           <button class="btn sm ${state.settings.hints ? "gold" : ""}" id="mSug">Vorschläge ${state.settings.hints ? "an" : "aus"}</button>
         </div>
+        <button class="btn sm red block mt" id="mQuit">⚑ Aufgeben</button>
       </div>
       ${m.log.length ? `<div class="box mt"><span class="eyebrow">Bisher</span><div class="mlog">${m.log.slice().reverse().map(e =>
         `<span class="mchip ${e.ok ? "" : "miss"}"><b>${e.n}</b> ${esc(byN[e.n].name)}</span>`).join("")}</div></div>` : ""}`;
 
     const input = $("#mIn");
-    const sugg = $("#sugg");
-    const drawSugg = () => {
-      const v = norm(input.value);
-      if (!state.settings.hints || v.length < 3) { sugg.innerHTML = ""; return; }
-      const hits = UNIQUE_NAMES.filter(nm => norm(nm).split(" ").some(t => t.startsWith(v)) || norm(nm).startsWith(v)).slice(0, 4);
-      sugg.innerHTML = hits.map(h => `<button class="chip" data-s="${esc(h)}">${esc(h)}</button>`).join("");
-      $$("[data-s]", sugg).forEach(b => b.onclick = () => submit(b.dataset.s));
-    };
-    input.addEventListener("input", drawSugg);
+    bindSugg(input, $("#sugg"), submit);
     $("#mForm").onsubmit = e => { e.preventDefault(); submit(input.value); };
     $("#mHint").onclick = () => { m.hint = Math.min(m.hint + 1, 12); renderMarathon(); };
     $("#mSkip").onclick = () => advance(false, true);
     $("#mSug").onclick = () => { state.settings.hints = !state.settings.hints; save(); renderMarathon(); };
+    $("#mQuit").onclick = () => {
+      openSheet(`<span class="eyebrow red">Marathon</span>
+        <h3 class="section-title" style="font-size:22px">Wirklich aufgeben?</h3>
+        <p class="section-sub">Du hast ${m.i} von ${m.seq.length} geschafft. Der Lauf wird beendet und zählt nicht als abgeschlossen.</p>
+        <div class="btn-row"><button class="btn" id="qNo">Weiterlaufen</button><button class="btn red" id="qYes">Aufgeben</button></div>`);
+      $("#qNo").onclick = closeSheet;
+      $("#qYes").onclick = () => { closeSheet(); m.gaveUp = true; m.end = Date.now(); if (!m.start) m.start = m.end; renderMarathon(); };
+    };
     bindRange(() => { newMarathon(); renderMarathon(); });
     setTimeout(() => input.focus(), 50);
-    if (m.start) timers.push(setInterval(() => { const t = $("#mTime"); if (t) t.textContent = fmtTime(Date.now() - m.start); }, 1000));
+    if (m.start) startClock(m);
 
     function submit(raw) {
-      const v = norm(raw);
-      if (!v) return;
-      if (!m.start) { m.start = Date.now(); timers.push(setInterval(() => { const t = $("#mTime"); if (t) t.textContent = fmtTime(Date.now() - m.start); }, 1000)); }
-      const exact = UNIQUE_NAMES.find(nm => norm(nm) === v);
-      const names = exact ? new Set([exact]) : ALIASES.get(v);
-      if (names && names.size > 1) { toast("Mehrdeutig – bitte Vornamen ergänzen", 2200); return; }
-      const name = names ? [...names][0] : null;
-      if (name === p.name) return advance(true);
+      const r = matchName(raw);
+      if (r.empty) return;
+      startClock(m);
+      if (r.amb) { toast("Mehrdeutig – bitte Vornamen ergänzen", 2200); return; }
+      if (r.name === p.name) return advance(true);
       m.errors++; m.triesHere++;
-      if (name) {
-        const others = PRESIDENTS.filter(x => x.name === name).map(x => x.n).join(" & ");
-        toast(`✗ ${name} war Nr. ${others}`, 2200);
-      } else toast("✗ Nicht erkannt / falsch", 1600);
-      input.value = ""; sugg.innerHTML = "";
-      input.classList.remove("shake"); void input.offsetWidth; input.classList.add("shake");
+      toast(wrongMsg(r.name), 2200);
+      shake(input); $("#sugg").innerHTML = "";
       $$(".stat.red .v", view).forEach(x => x.textContent = m.errors);
     }
     function advance(ok, revealed) {
-      if (!m.start) m.start = Date.now();
+      startClock(m);
       const clean = ok && m.triesHere === 0 && m.hint === 0;
       if (revealed) { m.errors++; m.misses++; toast(`Nr. ${p.n} war ${p.name}`, 2200); }
       else if (m.hint) m.misses++;
       m.log.push({ n: p.n, ok: clean });
       grade(p.n, clean);
-      m.n++; m.hint = 0; m.triesHere = 0;
-      if (m.n > m.b) m.end = Date.now();
+      m.i++; m.hint = 0; m.triesHere = 0;
+      if (m.i >= m.seq.length) m.end = Date.now();
       renderMarathon();
     }
   }
   function renderMarathonResult() {
     const m = mara;
     const time = m.end - m.start;
-    const perfect = m.errors === 0 && m.misses === 0;
-    let record = false;
+    const perfect = !m.gaveUp && m.errors === 0 && m.misses === 0;
     if (!m.saved) {
       m.saved = true;
-      state.marathon.finished++;
-      if (perfect) {
-        state.marathon.perfect++;
-        if (!state.marathon.best[m.rid] || time < state.marathon.best[m.rid]) { state.marathon.best[m.rid] = time; record = true; }
+      if (!m.gaveUp) {
+        state.marathon.finished++;
+        if (perfect) {
+          state.marathon.perfect++;
+          if (!state.marathon.best[m.key] || time < state.marathon.best[m.key]) { state.marathon.best[m.key] = time; m.record = true; }
+        }
       }
       save(); checkBadges();
-      m.record = record;
     }
     const missed = m.log.filter(e => !e.ok).map(e => byN[e.n]);
+    const rest = m.gaveUp ? m.seq.slice(m.i).map(n => byN[n]) : [];
+    const row = p => `<button class="row" data-pres="${p.n}"><span class="num-badge sm">${p.n}</span><span class="info"><div class="nm">${esc(p.name)}</div><div class="yr">${yearsLabel(p)}</div></span></button>`;
     view.innerHTML = `
       <h2 class="section-title">Training</h2>
       ${trainSeg("marathon")}
       <div class="box center">
-        <span class="eyebrow">Marathon beendet</span>
-        <div class="result-big">${fmtTime(time)}</div>
-        <p style="font-weight:800;font-size:18px;margin:12px 0 0">${perfect ? (m.record ? "Fehlerfrei – neuer Rekord!" : "Fehlerfrei! Respekt.") : `${m.errors} Fehler · ${missed.length} nicht auf Anhieb`}</p>
+        <span class="eyebrow ${m.gaveUp ? "red" : ""}">${m.gaveUp ? "Aufgegeben" : "Marathon beendet"}</span>
+        <div class="result-big">${m.gaveUp ? `${m.i}/${m.seq.length}` : fmtTime(time)}</div>
+        <p style="font-weight:800;font-size:18px;margin:12px 0 0">${m.gaveUp ? `Nach ${fmtTime(time)} · ${m.errors} Fehler` : perfect ? (m.record ? "Fehlerfrei – neuer Rekord!" : "Fehlerfrei! Respekt.") : `${m.errors} Fehler · ${missed.length} nicht auf Anhieb`}</p>
       </div>
-      ${missed.length ? `<div class="box"><span class="eyebrow">Üben</span><div class="list">${missed.map(p => `
-        <button class="row" data-pres="${p.n}"><span class="num-badge sm">${p.n}</span><span class="info"><div class="nm">${esc(p.name)}</div><div class="yr">${yearsLabel(p)}</div></span></button>`).join("")}</div></div>` : ""}
+      ${missed.length ? `<div class="box"><span class="eyebrow">Üben</span><div class="list">${missed.map(row).join("")}</div></div>` : ""}
+      ${rest.length ? `<div class="box"><span class="eyebrow">Noch offen</span><div class="list">${rest.slice(0, 8).map(row).join("")}</div>${rest.length > 8 ? `<p class="note">… und ${rest.length - 8} weitere</p>` : ""}</div>` : ""}
       <button class="btn red block mt" id="maraAgain">Nochmal laufen</button>`;
     $$("[data-pres]", view).forEach(b => b.onclick = () => showPres(+b.dataset.pres));
     $("#maraAgain").onclick = () => { newMarathon(); renderMarathon(); };
+  }
+
+  // ================================================================
+  // TRAINING: KETTE – so weit wie möglich, bei Lücke 3 zeigen, von vorne
+  // ================================================================
+  let chain = null;
+  function newChain() {
+    chain = { key: selKey(), seq: selNums(), i: 0, round: 1, far: 0, reveal: null, done: false, total: 0 };
+  }
+  function renderChain() {
+    clearTimers();
+    if (!chain || chain.key !== selKey()) newChain();
+    const g = chain;
+    if (!state.chain) state.chain = { best: {}, completed: 0 };
+    const best = state.chain.best[g.key] || 0;
+    const head = `
+      <h2 class="section-title">Training</h2>
+      ${trainSeg("chain")}
+      <p class="section-sub">Nenne die Präsidenten der Reihe nach, so weit du kommst. Weißt du nicht weiter, siehst du die nächsten 3 – dann geht's von vorne los.</p>
+      ${rangeChips(true)}
+      <div class="stats" style="margin-top:0">
+        <div class="stat"><div class="v">${g.round}</div><div class="l">Runde</div></div>
+        <div class="stat gold"><div class="v">${g.i}/${g.seq.length}</div><div class="l">Diese Runde</div></div>
+        <div class="stat red"><div class="v">${Math.max(best, g.far)}</div><div class="l">Rekord</div></div>
+      </div>`;
+    const chainSoFar = g.i ? `<div class="box mt"><span class="eyebrow">Deine Kette</span><div class="mlog">${g.seq.slice(0, g.i).map(n =>
+      `<span class="mchip"><b>${n}</b> ${esc(byN[n].name)}</span>`).join("")}</div></div>` : "";
+
+    if (g.done) {
+      view.innerHTML = head + `
+        <div class="box mt center fb-ok">
+          <span class="eyebrow">Kette komplett</span>
+          <div class="result-big">${g.seq.length}/${g.seq.length}</div>
+          <p style="font-weight:800;font-size:18px;margin:12px 0 0">${g.round === 1 ? "Im ersten Anlauf – stark!" : `Geschafft in ${g.round} Runden.`}</p>
+        </div>
+        <button class="btn red block mt" id="cAgain">Neue Kette</button>`;
+      $("#cAgain").onclick = () => { newChain(); renderChain(); };
+      bindRange(() => { newChain(); renderChain(); });
+      return;
+    }
+    if (g.reveal !== null) {
+      const next = g.seq.slice(g.reveal, g.reveal + 3).map(n => byN[n]);
+      view.innerHTML = head + `
+        <div class="box mt fb-warn">
+          <span class="eyebrow red">Hier hakt's</span>
+          <h3 class="sub-h">Merke dir die nächsten ${next.length}:</h3>
+          <div class="list">${next.map((p, k) => `
+            <div class="row chain-next ${k === 0 ? "first" : ""}"><span class="num-badge sm">${p.n}</span>
+              <span class="info"><div class="nm">${esc(p.name)}</div><div class="yr">${yearsLabel(p)} · ${esc(p.party)}</div></span></div>`).join("")}</div>
+        </div>
+        <button class="btn navy block mt" id="cRestart">↻ Von vorne beginnen</button>
+        ${chainSoFar}`;
+      $("#cRestart").onclick = () => { g.i = 0; g.reveal = null; g.round++; renderChain(); window.scrollTo({ top: 0 }); };
+      bindRange(() => { newChain(); renderChain(); });
+      return;
+    }
+    const p = byN[g.seq[g.i]];
+    view.innerHTML = head + `
+      <div class="box mt">
+        <div class="mara-q"><span class="num-badge">${p.n}</span><span>Wer war der <b>${p.n}.</b> Präsident?</span></div>
+        <form id="cForm" autocomplete="off">
+          <input class="search" id="cIn" type="text" placeholder="Name eingeben…" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        </form>
+        <div class="sugg" id="sugg"></div>
+        <div class="btn-row">
+          <button class="btn sm red" id="cDunno">Weiß nicht</button>
+          <button class="btn sm ${state.settings.hints ? "gold" : ""}" id="cSug">Vorschläge ${state.settings.hints ? "an" : "aus"}</button>
+        </div>
+      </div>
+      ${chainSoFar}`;
+    const input = $("#cIn");
+    const fail = () => {
+      grade(p.n, false);
+      g.reveal = g.i;
+      renderChain();
+    };
+    const submit = raw => {
+      const r = matchName(raw);
+      if (r.empty) return;
+      if (r.amb) { toast("Mehrdeutig – bitte Vornamen ergänzen", 2200); return; }
+      if (r.name === p.name) {
+        if (g.i >= g.far) grade(p.n, true);           // nur neues Terrain zählt für den Lernstand
+        g.i++; g.far = Math.max(g.far, g.i);
+        if (g.far > (state.chain.best[g.key] || 0)) state.chain.best[g.key] = g.far;
+        if (g.i >= g.seq.length) { g.done = true; state.chain.completed++; }
+        save(); renderChain();
+        const ni = $("#cIn"); if (ni) ni.focus();
+        return;
+      }
+      toast(wrongMsg(r.name), 2400);
+      fail();
+    };
+    bindSugg(input, $("#sugg"), submit);
+    $("#cForm").onsubmit = e => { e.preventDefault(); submit(input.value); };
+    $("#cDunno").onclick = fail;
+    $("#cSug").onclick = () => { state.settings.hints = !state.settings.hints; save(); renderChain(); };
+    bindRange(() => { newChain(); renderChain(); });
+    setTimeout(() => input.focus(), 50);
   }
 
   // ================================================================
@@ -753,7 +896,7 @@
       }
       $("#lexList").innerHTML = html || `<p class="muted center">Nichts gefunden.</p>`;
       $$("[data-era-go]", view).forEach(b => b.onclick = () => {
-        state.settings.range = b.dataset.era; save();
+        state.settings.eras = [b.dataset.era]; state.settings.weak = false; save();
         if (b.dataset.eraGo === "quiz") quiz = null; else cur = null;
         go(b.dataset.eraGo);
       });
@@ -945,8 +1088,8 @@
   // ================================================================
   // Router
   // ================================================================
-  const routes = { home: renderHome, cards: renderCards, quiz: renderQuiz, sort: renderSort, marathon: renderMarathon, lexikon: renderLexikon, timeline: renderTimeline, stats: renderStats };
-  const tabOf = { sort: "sort", marathon: "sort", lexikon: "lexikon", timeline: "lexikon", stats: "lexikon" };
+  const routes = { home: renderHome, cards: renderCards, quiz: renderQuiz, sort: renderSort, marathon: renderMarathon, chain: renderChain, lexikon: renderLexikon, timeline: renderTimeline, stats: renderStats };
+  const tabOf = { sort: "sort", marathon: "sort", chain: "sort", lexikon: "lexikon", timeline: "lexikon", stats: "lexikon" };
   function go(route) {
     if (!routes[route]) route = "home";
     clearTimers();
@@ -964,7 +1107,7 @@
     let route = r.dataset.route;
     if (r.classList.contains("tab") && route === "sort" && lastTrain) route = lastTrain;
     if (r.classList.contains("tab") && route === "lexikon" && lastLex) route = lastLex;
-    if (route === "sort" || route === "marathon") lastTrain = route;
+    if (route === "sort" || route === "marathon" || route === "chain") lastTrain = route;
     if (route === "lexikon" || route === "timeline" || route === "stats") lastLex = route;
     go(route);
   });
