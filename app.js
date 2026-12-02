@@ -34,26 +34,35 @@
   const KEY = "potus-study-v1";
   const defaultState = () => ({
     cards: {},                 // n -> { box: 0..5, ok, no, last }
-    quiz: { answered: 0, correct: 0, best: 0, rounds: 0 },
+    quiz: { answered: 0, correct: 0, best: 0, rounds: 0, perfect: 0 },
+    drill: { perfect: 0, done: 0 },
     sort: { played: 0, perfect: 0 },
     marathon: { finished: 0, perfect: 0, best: {} },
     chain: { best: {}, completed: 0 },   // best: rangeId -> ms (nur fehlerfrei)
     streak: { count: 0, last: null, max: 0 },
     badges: {},                // id -> Datum
-    settings: { range: "all", cardDir: "num2name", sortSize: 5, hints: true }
+    conf: {},                  // n -> { verwechselter Name: Anzahl }
+    qstats: {},                // Fragetyp -> { ok, no }
+    settings: { range: "all", cardDir: "num2name", sortSize: 5, hints: true, qtypes: ["num2name", "name2num", "fact", "next"] }
   });
   function hydrate(obj) {
     const d = defaultState();
     const s = Object.assign(d, obj || {});
-    for (const k of ["quiz", "sort", "marathon", "chain", "streak", "settings"]) s[k] = Object.assign(defaultState()[k], (obj || {})[k] || {});
+    for (const k of ["quiz", "drill", "sort", "marathon", "chain", "streak", "settings"]) s[k] = Object.assign(defaultState()[k], (obj || {})[k] || {});
     s.cards = (obj && typeof obj.cards === "object" && obj.cards) || {};
     s.badges = (obj && typeof obj.badges === "object" && obj.badges) || {};
+    s.conf = (obj && typeof obj.conf === "object" && obj.conf) || {};
+    s.qstats = (obj && typeof obj.qstats === "object" && obj.qstats) || {};
     return s;
   }
   let state;
   try { state = hydrate(JSON.parse(localStorage.getItem(KEY) || "{}")); }
   catch { state = defaultState(); }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+  // Migration: alte Abzeichen (Datum) -> Stufen; 10/10-Runden nachtragen
+  let migrateBadges = Object.values(state.badges).some(v => typeof v !== "number");
+  if (migrateBadges) state.badges = {};
+  if (!state.quiz.perfect && state.quiz.best >= 10) state.quiz.perfect = 1;
 
   const card = n => state.cards[n] || (state.cards[n] = { box: 0, ok: 0, no: 0, last: 0 });
   const boxOf = n => (state.cards[n] ? state.cards[n].box : 0);
@@ -66,6 +75,16 @@
     state.streak.last = t;
     state.streak.max = Math.max(state.streak.max || 0, state.streak.count);
   }
+  // Fehler protokollieren: Art des Fehlers und Verwechslungen
+  function logMiss(n, type, confusedName) {
+    const c = card(n);
+    c.errs = c.errs || {};
+    c.errs[type] = (c.errs[type] || 0) + 1;
+    if (confusedName && confusedName !== byN[n].name) {
+      const m = state.conf[n] || (state.conf[n] = {});
+      m[confusedName] = (m[confusedName] || 0) + 1;
+    }
+  }
   function grade(n, ok) {
     const c = card(n);
     if (ok) { c.box = Math.min(5, c.box + 1); c.ok++; }
@@ -77,29 +96,54 @@
   // ---------- Abzeichen ----------
   const reviewed = () => Object.values(state.cards).reduce((s, c) => s + c.ok + c.no, 0);
   const masteredCount = () => PRESIDENTS.filter(p => boxOf(p.n) >= 4).length;
+  // Abzeichen mit Stufen: 1 = Bronze, 2 = Silber, 3 = Gold
+  const TIERS = ["", "Bronze", "Silber", "Gold"];
+  const level5 = () => PRESIDENTS.filter(p => boxOf(p.n) >= 5).length;
+  const erasMastered = () => ERAS.filter(x => masteredIn(x.a, x.b)).length;
+  const chainBest = () => Math.max(0, ...Object.values((state.chain && state.chain.best) || {}));
   const BADGES = [
-    { id: "first", m: "★", name: "Vereidigt", desc: "Die erste Karte gelernt", test: () => reviewed() >= 1 },
-    { id: "cards100", m: "100", name: "Fleißig", desc: "100 Karten beantwortet", test: () => reviewed() >= 100 },
-    { id: "founders", m: "1–7", name: "Gründerväter", desc: "Nr. 1–7 sicher (Level 4+)", test: () => masteredIn(1, 7) },
-    { id: "union", m: "1861", name: "Union bewahrt", desc: "Nr. 15–21 sicher", test: () => masteredIn(15, 21) },
-    { id: "coldwar", m: "1947", name: "Kalter Krieger", desc: "Nr. 33–41 sicher", test: () => masteredIn(33, 41) },
-    { id: "modern", m: "2000", name: "Moderne Zeiten", desc: "Nr. 42–47 sicher", test: () => masteredIn(42, 47) },
-    { id: "half", m: "24", name: "Halbzeit", desc: "24 Präsidenten sicher", test: () => masteredCount() >= 24 },
-    { id: "all", m: "47", name: "Commander in Chief", desc: "Alle 47 sicher", test: () => masteredCount() >= TOTAL },
-    { id: "quiz10", m: "10/10", name: "Hail to the Chief", desc: "Ein Quiz mit 10/10", test: () => state.quiz.best >= 10 },
-    { id: "quiz100", m: "?100", name: "Quizmaster", desc: "100 Quizfragen beantwortet", test: () => state.quiz.answered >= 100 },
-    { id: "sort10", m: "⇅10", name: "Chronist", desc: "10 perfekte Ordnen-Runden", test: () => state.sort.perfect >= 10 },
-    { id: "mara", m: "M", name: "Marathon", desc: "Einen Marathon beendet", test: () => state.marathon.finished >= 1 },
-    { id: "maraP", m: "M★", name: "Fehlerfrei", desc: "Alle 47 im Marathon ohne Fehler", test: () => !!state.marathon.best.all },
-    { id: "streak7", m: "7T", name: "Eine Woche", desc: "7-Tage-Serie", test: () => (state.streak.max || 0) >= 7 },
-    { id: "streak30", m: "30T", name: "Disziplin", desc: "30-Tage-Serie", test: () => (state.streak.max || 0) >= 30 }
+    { id: "cards", m: "▣", name: "Fleißig", unit: "Antworten insgesamt", v: () => reviewed(), t: [50, 250, 1000] },
+    { id: "mastered", m: "★", name: "Commander in Chief", unit: "Präsidenten sicher (Level 4+)", v: masteredCount, t: [12, 24, 47] },
+    { id: "masters", m: "V", name: "Meisterklasse", unit: "Präsidenten auf Level 5", v: level5, t: [10, 25, 47] },
+    { id: "eras", m: "Ep", name: "Epochen-Kenner", unit: "Epochen komplett sicher", v: erasMastered, t: [1, 4, 7] },
+    { id: "quiz", m: "?", name: "Quizmaster", unit: "Quizfragen beantwortet", v: () => state.quiz.answered, t: [50, 250, 1000] },
+    { id: "perfect", m: "10", name: "Hail to the Chief", unit: "Quiz-Runden mit 10/10", v: () => state.quiz.perfect || 0, t: [1, 5, 20] },
+    { id: "sort", m: "⇅", name: "Chronist", unit: "perfekte Ordnen-Runden", v: () => state.sort.perfect, t: [3, 10, 30] },
+    { id: "mara", m: "»", name: "Marathon", unit: "Marathons beendet", v: () => state.marathon.finished, t: [1, 5, 15] },
+    { id: "maraP", m: "M★", name: "Fehlerfrei", unit: "Alle 47 im Marathon ohne Fehler",
+      tier: () => { const b = state.marathon.best.all; return !b ? 0 : b < 180000 ? 3 : b < 300000 ? 2 : 1; },
+      tiersText: ["fehlerfrei geschafft", "fehlerfrei unter 5:00", "fehlerfrei unter 3:00"],
+      show: () => state.marathon.best.all ? `Rekord ${fmtTime(state.marathon.best.all)}` : "noch kein Lauf" },
+    { id: "chain", m: "↻", name: "Kettenglied", unit: "längste Kette am Stück", v: chainBest, t: [10, 25, 47] },
+    { id: "drill", m: "✗", name: "Fehler-Bezwinger", unit: "Einzeltrainings ohne Fehler", v: () => state.drill.perfect || 0, t: [1, 10, 30] },
+    { id: "streak", m: "T", name: "Disziplin", unit: "Tage-Serie (Rekord)", v: () => state.streak.max || 0, t: [7, 30, 100] }
   ];
-  function checkBadges() {
-    const fresh = BADGES.filter(b => !state.badges[b.id] && b.test());
-    if (!fresh.length) return;
-    fresh.forEach(b => state.badges[b.id] = today());
+  const tierOf = b => b.tier ? b.tier() : b.t.filter(x => b.v() >= x).length;
+  function badgeProgress(b) {
+    if (b.show) return b.show();
+    const v = b.v(), t = tierOf(b);
+    return t >= 3 ? `${v} · max` : `${v}/${b.t[t]}`;
+  }
+  function checkBadges(silent) {
+    const ups = [];
+    BADGES.forEach(b => {
+      const t = tierOf(b), had = +state.badges[b.id] || 0;
+      if (t > had) { state.badges[b.id] = t; ups.push(`${TIERS[t]}: ${b.name}`); }
+    });
+    if (!ups.length) return;
     save();
-    toast(`★ Abzeichen: ${fresh.map(b => b.name).join(", ")}`, 2800);
+    if (!silent) toast(`★ ${ups.join(" · ")}`, 3000);
+  }
+  function showBadge(id) {
+    const b = BADGES.find(x => x.id === id), t = tierOf(b);
+    const rows = [1, 2, 3].map(i => {
+      const txt = b.tiersText ? b.tiersText[i - 1] : `${b.t[i - 1]} ${b.unit}`;
+      return `<div class="tier-row ${t >= i ? "got" : ""}"><span class="disc t${i}">${b.m}</span><span><b>${TIERS[i]}</b><br><span class="muted small">${esc(txt)}</span></span><span class="tick">${t >= i ? "✓" : ""}</span></div>`;
+    }).join("");
+    openSheet(`<span class="eyebrow">Orden &amp; Ehrenzeichen</span>
+      <h3 class="section-title" style="font-size:22px">${esc(b.name)}</h3>
+      <p class="section-sub">${esc(b.unit)} · Stand: <b>${esc(badgeProgress(b))}</b></p>
+      <div class="tiers">${rows}</div>`);
   }
 
   // ---------- Bereich-Filter ----------
@@ -280,7 +324,7 @@
     const pct = Math.round(100 * points / (TOTAL * 5));
     const streakAlive = state.streak.last === today() || state.streak.last === yesterday();
     const pod = presOfDay();
-    const earned = BADGES.filter(b => state.badges[b.id]).length;
+    const earned = BADGES.reduce((s, b) => s + tierOf(b), 0);
 
     view.innerHTML = `
       <section class="box hero">
@@ -314,8 +358,8 @@
         <button class="mode navy" data-route="cards"><span class="mi">▣</span><span><div class="mt">Karteikarten</div><div class="md">Nummer ↔ Name + Fakten</div></span></button>
         <button class="mode red" data-route="quiz"><span class="mi">?</span><span><div class="mt">Quiz</div><div class="md">10 Fragen, Multiple Choice</div></span></button>
         <button class="mode gold" data-route="sort"><span class="mi">⇅</span><span><div class="mt">Ordnen</div><div class="md">Richtige Reihenfolge finden</div></span></button>
-        <button class="mode" data-route="marathon"><span class="mi">»</span><span><div class="mt">Marathon</div><div class="md">Alle 47 der Reihe nach</div></span></button>
-        <button class="mode red" data-route="chain"><span class="mi">↻</span><span><div class="mt">Kette</div><div class="md">So weit du kommst – dann von vorne</div></span></button>
+        <button class="mode" data-route="marathon"><span class="mi">»</span><span><div class="mt">Marathon</div><div class="md">Der Reihe nach – Durchlauf oder Kette</div></span></button>
+        <button class="mode" data-route="errors"><span class="mi">✗</span><span><div class="mt">Fehler</div><div class="md">Analyse & einzeln lernen</div></span></button>
         <button class="mode" data-route="lexikon"><span class="mi">☰</span><span><div class="mt">Lexikon</div><div class="md">Alle Präsidenten im Überblick</div></span></button>
         <button class="mode navy" data-route="timeline"><span class="mi">┃</span><span><div class="mt">Zeitstrahl</div><div class="md">1776 bis heute mit Ereignissen</div></span></button>
       </div>
@@ -333,10 +377,14 @@
 
       <section class="box mt">
         <span class="eyebrow">Orden &amp; Ehrenzeichen</span>
-        <h3 class="section-title" style="font-size:20px">Abzeichen ${earned}/${BADGES.length}</h3>
+        <h3 class="section-title" style="font-size:20px">Abzeichen ${earned}/${BADGES.length * 3}</h3>
+        <p class="section-sub small" style="margin:0">Jeder Orden hat drei Stufen: Bronze, Silber, Gold. Tippe für Details.</p>
         <div class="medals">
-          ${BADGES.map(b => `<button class="medal ${state.badges[b.id] ? "won" : ""}" data-badge="${b.id}">
-            <span class="disc">${b.m}</span><span class="mn">${esc(b.name)}</span></button>`).join("")}
+          ${BADGES.map(b => { const t = tierOf(b); return `<button class="medal ${t ? "won" : ""}" data-badge="${b.id}">
+            <span class="disc t${t} ${b.m.length > 2 ? "long" : ""}">${b.m}</span>
+            <span class="pips3">${[1, 2, 3].map(i => `<i class="${i <= t ? "on t" + i : ""}"></i>`).join("")}</span>
+            <span class="mn">${esc(b.name)}</span>
+            <span class="mp">${esc(badgeProgress(b))}</span></button>`; }).join("")}
         </div>
       </section>
 
@@ -346,10 +394,7 @@
       </div>`;
 
     $$("[data-pres]", view).forEach(b => b.onclick = () => showPres(+b.dataset.pres));
-    $$("[data-badge]", view).forEach(b => b.onclick = () => {
-      const x = BADGES.find(y => y.id === b.dataset.badge);
-      toast(state.badges[x.id] ? `${x.name}: ${x.desc} ✓` : `${x.name}: ${x.desc}`, 2400);
-    });
+    $$("[data-badge]", view).forEach(b => b.onclick = () => showBadge(b.dataset.badge));
     $("#backup").onclick = openBackup;
     $("#reset").onclick = openReset;
   }
@@ -399,6 +444,7 @@
     $$("[data-dir]", view).forEach(b => b.onclick = () => { state.settings.cardDir = b.dataset.dir; save(); renderCards(); });
     bindRange(() => { cur = null; renderCards(); });
     $$("[data-grade]", view).forEach(b => b.onclick = () => {
+      if (b.dataset.grade !== "1") logMiss(p.n, "cards");
       grade(p.n, b.dataset.grade === "1");
       sessionCount++;
       cur = weightedPick(pool(), p.n);
@@ -412,77 +458,154 @@
   // ================================================================
   let quiz = null;
   const QLEN = 10;
+  const QTYPES = [
+    { id: "num2name", label: "Nummer → Name" },
+    { id: "name2num", label: "Name → Nummer" },
+    { id: "fact", label: "Fakten" },
+    { id: "next", label: "Nachfolger" },
+    { id: "year", label: "Jahreszahlen" },
+    { id: "party", label: "Parteien" },
+    { id: "vp", label: "Vizepräsidenten" }
+  ];
+  const ERR_LABEL = { num2name: "Nummer → Name", name2num: "Name → Nummer", fact: "Fakten", next: "Nachfolger", year: "Jahreszahlen",
+    party: "Parteien", vp: "Vizepräsidenten", cards: "Karteikarten", type: "Eintippen" };
+  const partyLabel = p => p.party.startsWith("Republican") ? "Republikaner" : p.party.startsWith("Democratic-") ? "Democratic-Republican"
+    : p.party.startsWith("Democratic") ? "Demokraten" : p.party.startsWith("National") ? "National Union" : p.party;
+  const PARTIES = [...new Set(PRESIDENTS.map(partyLabel))];
+  const inOffice = (q, y) => q.from <= y && y <= (q.to ?? new Date().getFullYear());
 
-  function distractors(p, count = 3) {
+  function distractors(p, count = 3, prefer = []) {
     const others = PRESIDENTS.filter(x => x.pid !== p.pid);
+    const pref = shuffle(others.filter(x => prefer.includes(x.name)));
     const near = shuffle(others.filter(x => Math.abs(x.n - p.n) <= 6));
     const out = [];
-    for (const x of [...near, ...shuffle(others)]) {
+    for (const x of [...pref, ...near, ...shuffle(others)]) {
       if (out.length >= count) break;
       if (!out.some(o => o.pid === x.pid)) out.push(x);
     }
     return out;
   }
-  function makeQuestion(p) {
-    let t = pick(["num2name", "name2num", "fact", "fact", "next"]);
-    if (t === "next" && !byN[p.n + 1]) t = "fact";
-    if (t === "num2name") {
-      const opts = shuffle([p, ...distractors(p)]);
-      return { p, html: `Wer war der <u>${p.n}.</u> Präsident der USA?`, opts: opts.map(o => ({ label: o.name, ok: o.pid === p.pid })) };
-    }
+  const confusedWith = n => Object.entries(state.conf[n] || {}).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  function applicable(p, t) {
+    if (t === "next") return !!byN[p.n + 1];
+    if (t === "vp") return (VPS[p.n] || []).length > 0;
+    if (t === "year") return yearFor(p) !== null;
+    return true;
+  }
+  function yearFor(p) {
+    const end = p.to ?? new Date().getFullYear();
+    const ys = [];
+    for (let y = p.from; y <= end; y++) if (PRESIDENTS.filter(q => inOffice(q, y)).length === 1) ys.push(y);
+    return ys.length ? pick(ys) : null;
+  }
+  const nameOpts = (p, prefer) => shuffle([p, ...distractors(p, 3, prefer)]).map(o => ({ label: o.name, ok: o.pid === p.pid, conf: o.name }));
+  function makeQuestion(p, t, prefer = confusedWith(p.n)) {
+    if (t === "num2name")
+      return { p, type: t, html: `Wer war der <u>${p.n}.</u> Präsident der USA?`, opts: nameOpts(p, prefer) };
     if (t === "name2num") {
       const nums = new Set([p.n]);
+      prefer.forEach(nm => { const q = PRESIDENTS.find(x => x.name === nm && x.pid !== p.pid); if (q && nums.size < 3) nums.add(q.n); });
       const cand = shuffle(PRESIDENTS.filter(x => x.pid !== p.pid && Math.abs(x.n - p.n) <= 5).map(x => x.n));
       for (const c of cand) { if (nums.size >= 4) break; nums.add(c); }
       while (nums.size < 4) nums.add(1 + Math.floor(Math.random() * TOTAL));
       const extra = dup(p) ? ` <span class="muted" style="font-size:16px">(${years(p)})</span>` : "";
-      return { p, html: `Welche Nummer hatte <u>${esc(p.name)}</u>${extra}?`, opts: shuffle([...nums]).map(n => ({ label: `Nr. ${n}`, ok: n === p.n })) };
+      return { p, type: t, html: `Welche Nummer hatte <u>${esc(p.name)}</u>${extra}?`, opts: shuffle([...nums]).map(n => ({ label: `Nr. ${n}`, ok: n === p.n, conf: byN[n].name })) };
     }
     if (t === "next") {
       const nx = byN[p.n + 1];
-      const opts = shuffle([nx, ...distractors(nx)]);
-      return { p: nx, html: `Wer folgte direkt auf <u>${esc(p.name)}</u> (Nr. ${p.n})?`, opts: opts.map(o => ({ label: o.name, ok: o.pid === nx.pid })) };
+      return { p: nx, type: t, html: `Wer folgte direkt auf <u>${esc(p.name)}</u> (Nr. ${p.n})?`, opts: nameOpts(nx, confusedWith(nx.n)) };
+    }
+    if (t === "year") {
+      const y = yearFor(p);
+      const others = PRESIDENTS.filter(x => x.pid !== p.pid && !inOffice(x, y));
+      const pref = shuffle(others.filter(x => prefer.includes(x.name)));
+      const near = shuffle(others.filter(x => Math.abs(x.n - p.n) <= 4));
+      const ds = [];
+      for (const x of [...pref, ...near, ...shuffle(others)]) { if (ds.length >= 3) break; if (!ds.some(o => o.pid === x.pid)) ds.push(x); }
+      return { p, type: t, html: `Wer war im Jahr <u>${y}</u> Präsident der USA?`, opts: shuffle([p, ...ds]).map(o => ({ label: o.name, ok: o.pid === p.pid, conf: o.name })) };
+    }
+    if (t === "party") {
+      const right = partyLabel(p);
+      const opts = shuffle([right, ...shuffle(PARTIES.filter(x => x !== right)).slice(0, 3)]);
+      const extra = dup(p) ? ` <span class="muted" style="font-size:16px">(${years(p)})</span>` : "";
+      return { p, type: t, html: `Welcher Partei gehörte <u>${esc(p.name)}</u>${extra} an?`, opts: opts.map(o => ({ label: o, ok: o === right })) };
+    }
+    if (t === "vp") {
+      const mine = VPS[p.n];
+      const right = pick(mine);
+      const pool = shuffle([...new Set(PRESIDENTS.filter(x => Math.abs(x.n - p.n) <= 8 && x.n !== p.n).flatMap(x => VPS[x.n] || []))].filter(v => !mine.includes(v)));
+      const all = shuffle([...new Set(Object.values(VPS).flat())].filter(v => !mine.includes(v)));
+      const ds = [...new Set([...pool, ...all])].slice(0, 3);
+      const extra = dup(p) ? ` <span class="muted" style="font-size:16px">(${years(p)})</span>` : "";
+      return { p, type: t, html: `Wer war Vizepräsident unter <u>${esc(p.name)}</u>${extra}?`, opts: shuffle([right, ...ds]).map(o => ({ label: o, ok: o === right })) };
     }
     const ln = p.name.split(" ").pop();
     const fact = pick(p.facts).split(ln).join("▇▇▇"); // Namen im Fakt verbergen
-    const opts = shuffle([p, ...distractors(p)]);
-    return { p, html: `Auf welchen Präsidenten trifft das zu?<span class="fact">${esc(fact)}</span>`, opts: opts.map(o => ({ label: o.name, ok: o.pid === p.pid })) };
+    return { p, type: "fact", html: `Auf welchen Präsidenten trifft das zu?<span class="fact">${esc(fact)}</span>`, opts: nameOpts(p, prefer) };
   }
-  function newQuiz() {
-    const list = pool();
-    const chosen = [];
-    let guard = 0;
-    while (chosen.length < QLEN && guard++ < 500) {
-      const p = weightedPick(list, chosen.length ? chosen[chosen.length - 1].n : undefined);
-      if (list.length >= QLEN && chosen.some(c => c.n === p.n)) continue;
-      chosen.push(p);
+  function newQuiz(custom) {
+    const list = custom || pool();
+    const types = state.settings.qtypes.length ? state.settings.qtypes : ["num2name"];
+    const qs = [];
+    let guard = 0, last;
+    while (qs.length < QLEN && guard++ < 800) {
+      const p = weightedPick(list, last);
+      if (list.length >= QLEN && qs.some(q => q.src === p.n)) continue;
+      const ok = types.filter(t => applicable(p, t));
+      if (!ok.length) continue;
+      const t = pick(ok.includes("fact") ? [...ok, "fact"] : ok);
+      const q = makeQuestion(p, t); q.src = p.n;
+      qs.push(q); last = p.n;
     }
-    quiz = { qs: chosen.map(makeQuestion), i: 0, results: [] };
+    if (!qs.length) qs.push(Object.assign(makeQuestion(list[0], "num2name"), { src: list[0].n }));
+    quiz = { qs, i: 0, results: [], custom: custom || null, len: qs.length };
+  }
+  function topicChips() {
+    const on = state.settings.qtypes;
+    return `<div class="mini-h" style="margin-top:2px">Themen</div><div class="chips wrap">${QTYPES.map(t =>
+      `<button class="chip ${on.includes(t.id) ? "on" : ""}" data-qt="${t.id}">${t.label}</button>`).join("")}</div>`;
+  }
+  function bindTopics() {
+    $$("[data-qt]", view).forEach(b => b.onclick = () => {
+      const id = b.dataset.qt, s = state.settings;
+      if (s.qtypes.includes(id)) { if (s.qtypes.length === 1) { toast("Mindestens ein Thema auswählen"); return; } s.qtypes = s.qtypes.filter(x => x !== id); }
+      else s.qtypes = [...s.qtypes, id];
+      save(); newQuiz(quiz && quiz.custom); renderQuiz();
+    });
   }
   function renderQuiz() {
     if (!quiz) newQuiz();
-    if (quiz.i >= QLEN) return renderQuizResult();
+    if (quiz.i >= quiz.len) return renderQuizResult();
     const q = quiz.qs[quiz.i];
     view.innerHTML = `
       <h2 class="section-title">Quiz</h2>
-      ${rangeChips()}
+      ${topicChips()}
+      ${quiz.custom ? `<div class="sel-info">Fehler-Training · ${quiz.custom.length} Präsidenten <button class="linkish" id="qNormal">beenden</button></div>` : `<div class="mini-h">Abschnitte</div>${rangeChips()}`}
       <div class="q-top">
-        <span>FRAGE ${quiz.i + 1}/${QLEN}</span>
+        <span>FRAGE ${quiz.i + 1}/${quiz.len}</span>
         <span class="q-dots">${quiz.qs.map((_, k) => `<i class="${k < quiz.results.length ? (quiz.results[k] ? "ok" : "no") : k === quiz.i ? "cur" : ""}"></i>`).join("")}</span>
       </div>
       <div class="box">
+        <div class="qtype">${ERR_LABEL[q.type]}</div>
         <div class="question">${q.html}</div>
         <div class="answers" id="answers">
           ${q.opts.map((o, k) => `<button class="answer" data-k="${k}"><span class="k">${"ABCD"[k]}</span><span>${esc(o.label)}</span></button>`).join("")}
         </div>
       </div>
       <div id="fb"></div>`;
-    bindRange(() => { newQuiz(); renderQuiz(); });
+    bindTopics();
+    if (!quiz.custom) bindRange(() => { newQuiz(); renderQuiz(); });
+    const qn = $("#qNormal"); if (qn) qn.onclick = () => { newQuiz(); renderQuiz(); };
     $$(".answer", view).forEach(b => b.onclick = () => answer(+b.dataset.k));
   }
-  function answer(k) {
-    const q = quiz.qs[quiz.i];
+  function recordAnswer(q, k) {
     const ok = q.opts[k].ok;
+    const qs = state.qstats[q.type] || (state.qstats[q.type] = { ok: 0, no: 0 });
+    if (ok) qs.ok++; else { qs.no++; logMiss(q.p.n, q.type, q.opts[k].conf); }
+    grade(q.p.n, ok);
+    return ok;
+  }
+  function markAnswers(q, k) {
     const wrap = $("#answers");
     wrap.classList.add("locked");
     $$(".answer", wrap).forEach((b, j) => {
@@ -490,37 +613,177 @@
       else if (j === k) b.classList.add("wrong");
       else b.classList.add("dim");
     });
-    quiz.results.push(ok);
-    state.quiz.answered++; if (ok) state.quiz.correct++;
-    grade(q.p.n, ok);
+  }
+  function answer(k) {
+    const q = quiz.qs[quiz.i];
+    markAnswers(q, k);
+    state.quiz.answered++;
+    const ok = recordAnswer(q, k);
+    if (ok) state.quiz.correct++;
+    quiz.results.push(ok); save();
     $("#fb").innerHTML = `
       <div class="box feedback ${ok ? "fb-ok" : "fb-no"}">
         <div class="verdict">${ok ? "✓ Richtig!" : "✗ Leider falsch"}</div>
         ${presDetail(q.p, { noLevel: true })}
       </div>
-      <button class="btn navy block mt" id="nextQ">${quiz.i + 1 < QLEN ? "Nächste Frage →" : "Ergebnis ansehen"}</button>`;
+      <button class="btn navy block mt" id="nextQ">${quiz.i + 1 < quiz.len ? "Nächste Frage →" : "Ergebnis ansehen"}</button>`;
     $("#nextQ").onclick = () => { quiz.i++; renderQuiz(); window.scrollTo({ top: 0 }); };
     $("#fb").scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function renderQuizResult() {
     const score = quiz.results.filter(Boolean).length;
     if (!quiz.saved) {
-      state.quiz.rounds++; state.quiz.best = Math.max(state.quiz.best, score); quiz.saved = true; save(); checkBadges();
+      state.quiz.rounds++; if (quiz.len === QLEN) { state.quiz.best = Math.max(state.quiz.best, score); if (score === QLEN) state.quiz.perfect = (state.quiz.perfect || 0) + 1; } quiz.saved = true; save(); checkBadges();
     }
-    const msg = score === 10 ? "Hail to the Chief! Perfekt." : score >= 8 ? "Stark – fast Kabinettsreife." : score >= 5 ? "Solide. Weiter so!" : "Übung macht den Präsidenten.";
-    const wrong = quiz.qs.filter((_, i) => !quiz.results[i]).map(q => q.p);
+    const msg = score === quiz.len ? "Hail to the Chief! Perfekt." : score >= quiz.len * .8 ? "Stark – fast Kabinettsreife." : score >= quiz.len / 2 ? "Solide. Weiter so!" : "Übung macht den Präsidenten.";
+    const wrong = [...new Map(quiz.qs.filter((_, i) => !quiz.results[i]).map(q => [q.p.n, q.p])).values()];
     view.innerHTML = `
       <h2 class="section-title">Ergebnis</h2>
       <div class="box center">
         <span class="eyebrow">Runde abgeschlossen</span>
-        <div class="result-big">${score}/${QLEN}</div>
+        <div class="result-big">${score}/${quiz.len}</div>
         <p style="font-weight:800;font-size:18px;margin:12px 0 0">${msg}</p>
       </div>
-      ${wrong.length ? `<div class="box"><span class="eyebrow">Wiederholen</span><div class="list">${wrong.map(p => `
-        <button class="row" data-pres="${p.n}"><span class="num-badge sm">${p.n}</span><span class="info"><div class="nm">${esc(p.name)}</div><div class="yr">${yearsLabel(p)}</div></span></button>`).join("")}</div></div>` : ""}
-      <button class="btn red block mt" id="again">Neue Runde</button>`;
-    $$("[data-pres]", view).forEach(b => b.onclick = () => showPres(+b.dataset.pres));
-    $("#again").onclick = () => { newQuiz(); renderQuiz(); };
+      ${wrong.length ? `<div class="box"><span class="eyebrow">Einzeln lernen</span><div class="list">${wrong.map(p => `
+        <button class="row" data-drill="${p.n}"><span class="num-badge sm">${p.n}</span><span class="info"><div class="nm">${esc(p.name)}</div><div class="yr">${yearsLabel(p)}</div></span><span class="go">Lernen →</span></button>`).join("")}</div></div>` : ""}
+      <div class="btn-row mt"><button class="btn" data-route="errors">✗ Fehleranalyse</button><button class="btn red" id="again">Neue Runde</button></div>`;
+    $$("[data-drill]", view).forEach(b => b.onclick = () => startDrill(+b.dataset.drill));
+    $("#again").onclick = () => { newQuiz(quiz.custom); renderQuiz(); };
+  }
+
+  // ================================================================
+  // FEHLERANALYSE & EINZELTRAINING
+  // ================================================================
+  function errorList() {
+    return PRESIDENTS.map(p => {
+      const c = state.cards[p.n] || { ok: 0, no: 0, box: 0 };
+      const score = c.no * 2 - c.ok * 0.5 + (c.box <= 1 && c.no ? 1 : 0);
+      return { p, c, score, conf: Object.entries(state.conf[p.n] || {}).sort((a, b) => b[1] - a[1]),
+        errs: Object.entries(c.errs || {}).sort((a, b) => b[1] - a[1]) };
+    }).filter(x => x.c.no > 0).sort((a, b) => (a.c.box >= 4) - (b.c.box >= 4) || b.score - a.score || b.c.no - a.c.no);
+  }
+  function renderErrors() {
+    const list = errorList();
+    const open = list.filter(x => x.c.box < 4);
+    const totalNo = list.reduce((s, x) => s + x.c.no, 0);
+    const totalAll = Object.values(state.cards).reduce((s, c) => s + c.ok + c.no, 0);
+    const typeRows = Object.entries(state.qstats).filter(([, v]) => v.ok + v.no > 0)
+      .map(([k, v]) => ({ k, rate: Math.round(100 * v.no / (v.ok + v.no)), n: v.ok + v.no })).sort((a, b) => b.rate - a.rate);
+    const eraRows = ERAS.map(x => {
+      let ok = 0, no = 0;
+      PRESIDENTS.filter(p => p.n >= x.a && p.n <= x.b).forEach(p => { const c = state.cards[p.n]; if (c) { ok += c.ok; no += c.no; } });
+      return { k: x.short, rate: ok + no ? Math.round(100 * no / (ok + no)) : 0, n: ok + no };
+    }).filter(r => r.n > 0).sort((a, b) => b.rate - a.rate);
+    const pairs = [];
+    Object.entries(state.conf).forEach(([n, m]) => Object.entries(m).forEach(([nm, cnt]) => pairs.push({ p: byN[n], nm, cnt })));
+    pairs.sort((a, b) => b.cnt - a.cnt);
+    const rateBars = rows => `<div class="sbars">${rows.map(r => `
+      <div class="sbar"><div class="sb-l">${esc(ERR_LABEL[r.k] || r.k)}</div>
+      <div class="sb-track"><div class="sb-fill R" style="width:${Math.max(3, r.rate)}%"></div></div><div class="sb-v">${r.rate}%</div></div>`).join("")}</div>`;
+    view.innerHTML = `
+      <h2 class="section-title">Fehleranalyse</h2>
+      <p class="section-sub">Wo hakt es? Tippe einen Präsidenten an, um ihn einzeln zu lernen.</p>
+      <div class="stats" style="margin-top:0">
+        <div class="stat red"><div class="v">${open.length}</div><div class="l">Baustellen</div></div>
+        <div class="stat"><div class="v">${totalNo}</div><div class="l">Fehler gesamt</div></div>
+        <div class="stat gold"><div class="v">${totalAll ? Math.round(100 * (totalAll - totalNo) / totalAll) : 0}<span style="font-size:15px">%</span></div><div class="l">Trefferquote</div></div>
+      </div>
+      ${!list.length ? `<div class="box mt center"><span class="eyebrow">Keine Fehler</span><p class="section-sub" style="margin:8px 0 0">Bisher noch keine Fehler gespeichert. Lerne ein paar Runden – dann zeigt dir diese Seite, welche Präsidenten du verwechselst.</p></div>` : `
+      ${open.length ? `<button class="btn red block mt" id="errQuiz">Quiz nur mit meinen Fehlern (${Math.min(open.length, 12)})</button>` : ""}
+      <section class="box mt">
+        <span class="eyebrow red">Häufigste Fehler</span>
+        <div class="list mt">${list.slice(0, 20).map(x => {
+          const rate = Math.round(100 * x.c.no / (x.c.ok + x.c.no));
+          const fixed = x.c.box >= 4;
+          return `<button class="row err-row ${fixed ? "fixed" : ""}" data-drill="${x.p.n}">
+            <span class="num-badge sm">${x.p.n}</span>
+            <span class="info">
+              <div class="nm">${esc(x.p.name)}</div>
+              <div class="yr">${x.c.no}× falsch · ${x.c.ok}× richtig · ${rate}% Fehler</div>
+              ${x.errs.length ? `<div class="err-tags">${x.errs.slice(0, 3).map(([t, k]) => `<span class="tag">${esc(ERR_LABEL[t] || t)} ${k}×</span>`).join("")}</div>` : ""}
+              ${x.conf.length ? `<div class="conf">verwechselt mit: <b>${x.conf.slice(0, 2).map(([nm, k]) => `${esc(nm)} (${k}×)`).join(", ")}</b></div>` : ""}
+            </span>
+            <span class="go">${fixed ? "✓" : "→"}</span>
+          </button>`; }).join("")}</div>
+      </section>
+      ${pairs.length ? `<section class="box mt"><span class="eyebrow">Verwechslungen</span><h3 class="sub-h">Häufigste Paare</h3>
+        <div class="list">${pairs.slice(0, 6).map(x => `<div class="pair"><b>${esc(x.p.name)}</b> <span class="muted">Nr. ${x.p.n}</span><span class="vs">↔</span><b>${esc(x.nm)}</b> <span class="muted">Nr. ${PRESIDENTS.filter(q => q.name === x.nm).map(q => q.n).join("/")}</span><span class="cnt">${x.cnt}×</span></div>`).join("")}</div></section>` : ""}
+      ${typeRows.length ? `<section class="box mt"><span class="eyebrow">Fragetypen</span><h3 class="sub-h">Fehlerquote je Thema</h3>${rateBars(typeRows)}</section>` : ""}
+      ${eraRows.length ? `<section class="box mt"><span class="eyebrow">Epochen</span><h3 class="sub-h">Fehlerquote je Abschnitt</h3>${rateBars(eraRows)}</section>` : ""}`}`;
+    $$("[data-drill]", view).forEach(b => b.onclick = () => startDrill(+b.dataset.drill));
+    const eq = $("#errQuiz"); if (eq) eq.onclick = () => { newQuiz(open.slice(0, 12).map(x => x.p)); go("quiz"); };
+  }
+
+  // Einzeltraining: Steckbrief → 4 Fragen zu genau diesem Präsidenten
+  let drill = null;
+  function startDrill(n) {
+    const p = byN[n];
+    const types = shuffle(["num2name", "name2num", "fact", "year", "party", "vp"].filter(t => applicable(p, t))).slice(0, 4);
+    drill = { n, step: "learn", qs: types.map(t => makeQuestion(p, t)), i: 0, results: [] };
+    go("drill");
+  }
+  function renderDrill() {
+    if (!drill) return go("errors");
+    const p = byN[drill.n];
+    const conf = confusedWith(p.n);
+    const errLink = `<button class="linkish" data-route="errors">← Fehleranalyse</button>`;
+    if (drill.step === "learn") {
+      const confHtml = conf.length ? `<div class="box mt fb-warn"><span class="eyebrow red">Nicht verwechseln</span>
+        <div class="list">${conf.slice(0, 3).map(nm => { const qs = PRESIDENTS.filter(x => x.name === nm); return `
+          <div class="pair"><b>${esc(nm)}</b><span class="muted">Nr. ${qs.map(x => x.n).join(" & ")} · ${qs.map(yearsLabel).join(", ")}</span></div>`; }).join("")}
+          <div class="pair"><b>${esc(p.name)}</b><span class="muted">Nr. ${p.n} · ${yearsLabel(p)}</span><span class="cnt">← gesucht</span></div></div></div>` : "";
+      const prev = byN[p.n - 1], next = byN[p.n + 1];
+      view.innerHTML = `
+        ${errLink}
+        <h2 class="section-title">Einzeltraining</h2>
+        <div class="box">${presDetail(p)}
+          <div class="neighbors"><span>${prev ? `← Nr. ${prev.n} ${esc(prev.name)}` : ""}</span><span>${next ? `Nr. ${next.n} ${esc(next.name)} →` : ""}</span></div>
+        </div>
+        ${confHtml}
+        <button class="btn navy block mt" id="dGo">Ich hab's mir gemerkt – abfragen (${drill.qs.length})</button>`;
+      $("#dGo").onclick = () => { drill.step = "quiz"; renderDrill(); };
+      return;
+    }
+    if (drill.step === "quiz" && drill.i < drill.qs.length) {
+      const q = drill.qs[drill.i];
+      view.innerHTML = `
+        ${errLink}
+        <h2 class="section-title">Einzeltraining</h2>
+        <div class="q-top"><span>${esc(p.name).toUpperCase()}</span><span>${drill.i + 1}/${drill.qs.length}</span></div>
+        <div class="box">
+          <div class="qtype">${ERR_LABEL[q.type]}</div>
+          <div class="question">${q.html}</div>
+          <div class="answers" id="answers">${q.opts.map((o, k) => `<button class="answer" data-k="${k}"><span class="k">${"ABCD"[k]}</span><span>${esc(o.label)}</span></button>`).join("")}</div>
+        </div>
+        <div id="fb"></div>`;
+      $$(".answer", view).forEach(b => b.onclick = () => {
+        const k = +b.dataset.k;
+        markAnswers(q, k);
+        const ok = recordAnswer(q, k); save();
+        drill.results.push(ok);
+        $("#fb").innerHTML = `<div class="verdict mt" style="font-weight:900;text-transform:uppercase">${ok ? "✓ Richtig" : "✗ Falsch – " + esc(q.opts.find(o => o.ok).label)}</div>
+          <button class="btn navy block mt" id="dNext">${drill.i + 1 < drill.qs.length ? "Weiter →" : "Auswertung"}</button>`;
+        $("#dNext").onclick = () => { drill.i++; renderDrill(); window.scrollTo({ top: 0 }); };
+      });
+      return;
+    }
+    const score = drill.results.filter(Boolean).length;
+    if (!drill.saved) { drill.saved = true; state.drill.done++; if (score === drill.qs.length) state.drill.perfect++; save(); checkBadges(); }
+    const nextErr = errorList().find(x => x.c.box < 4 && x.p.n !== p.n);
+    view.innerHTML = `
+      ${errLink}
+      <h2 class="section-title">Einzeltraining</h2>
+      <div class="box center ${score === drill.qs.length ? "fb-ok" : ""}">
+        <span class="eyebrow">${esc(p.name)}</span>
+        <div class="result-big">${score}/${drill.qs.length}</div>
+        <p style="font-weight:800;font-size:18px;margin:12px 0 0">${score === drill.qs.length ? "Sitzt! Level jetzt " + boxOf(p.n) + "/5" : "Noch nicht ganz – nochmal?"}</p>
+      </div>
+      <div class="btn-row mt">
+        <button class="btn" id="dAgain">↻ Nochmal</button>
+        ${nextErr ? `<button class="btn red" id="dNextErr">Nächster Fehler →</button>` : `<button class="btn green" data-route="errors">Fertig</button>`}
+      </div>`;
+    $("#dAgain").onclick = () => startDrill(p.n);
+    const ne = $("#dNextErr"); if (ne) ne.onclick = () => startDrill(nextErr.p.n);
   }
 
   // ================================================================
@@ -528,8 +791,17 @@
   // ================================================================
   const trainSeg = active => `<div class="seg">
       <button data-route="sort" class="${active === "sort" ? "on" : ""}">⇅ Ordnen</button>
-      <button data-route="marathon" class="${active === "marathon" ? "on" : ""}">» Marathon</button>
-      <button data-route="chain" class="${active === "chain" ? "on" : ""}">↻ Kette</button></div>`;
+      <button data-route="marathon" class="${active === "marathon" ? "on" : ""}">» Marathon</button></div>`;
+  // Marathon-Varianten: Durchlauf (Fehler zählen, weiter) oder Kette (Fehler → nächste 3 zeigen → von vorne)
+  const maraModeSeg = () => {
+    const m = state.settings.maraMode || "run";
+    return `<div class="mini-h">Variante</div><div class="chips">
+      <button class="chip ${m === "run" ? "on" : ""}" data-mm="run">» Durchlauf</button>
+      <button class="chip ${m === "chain" ? "on" : ""}" data-mm="chain">↻ Kette</button></div>`;
+  };
+  const bindMaraMode = () => $$("[data-mm]", view).forEach(b => b.onclick = () => {
+    state.settings.maraMode = b.dataset.mm; save(); renderMarathon();
+  });
   let sortGame = null;
   function newSort() {
     const list = pool();
@@ -651,6 +923,7 @@
     if (!timers.length) timers.push(setInterval(() => { const t = $("#mTime"); if (t) t.textContent = fmtTime(Date.now() - m.start); }, 1000));
   }
   function renderMarathon() {
+    if (state.settings.maraMode === "chain") return renderChain();
     clearTimers();
     if (!mara || mara.key !== selKey()) newMarathon();
     const m = mara;
@@ -662,7 +935,8 @@
     view.innerHTML = `
       <h2 class="section-title">Training</h2>
       ${trainSeg("marathon")}
-      <p class="section-sub">Nenne alle Präsidenten der Reihe nach. Nachname reicht, wenn er eindeutig ist.</p>
+      ${maraModeSeg()}
+      <p class="section-sub">Durchlauf: Nenne alle Präsidenten der Reihe nach – Fehler werden gezählt. Nachname reicht, wenn er eindeutig ist.</p>
       ${rangeChips(true)}
       <div class="stats" style="margin-top:0">
         <div class="stat"><div class="v" id="mTime">${m.start ? fmtTime(Date.now() - m.start) : "0:00"}</div><div class="l">Zeit</div></div>
@@ -688,6 +962,7 @@
         `<span class="mchip ${e.ok ? "" : "miss"}"><b>${e.n}</b> ${esc(byN[e.n].name)}</span>`).join("")}</div></div>` : ""}`;
 
     const input = $("#mIn");
+    bindMaraMode();
     bindSugg(input, $("#sugg"), submit);
     $("#mForm").onsubmit = e => { e.preventDefault(); submit(input.value); };
     $("#mHint").onclick = () => { m.hint = Math.min(m.hint + 1, 12); renderMarathon(); };
@@ -712,6 +987,7 @@
       if (r.amb) { toast("Mehrdeutig – bitte Vornamen ergänzen", 2200); return; }
       if (r.name === p.name) return advance(true);
       m.errors++; m.triesHere++;
+      logMiss(p.n, "type", r.name);
       toast(wrongMsg(r.name), 2200);
       shake(input); $("#sugg").innerHTML = "";
       $$(".stat.red .v", view).forEach(x => x.textContent = m.errors);
@@ -719,7 +995,7 @@
     function advance(ok, revealed) {
       startClock(m);
       const clean = ok && m.triesHere === 0 && m.hint === 0;
-      if (revealed) { m.errors++; m.misses++; toast(`Nr. ${p.n} war ${p.name}`, 2200); }
+      if (revealed) { m.errors++; m.misses++; logMiss(p.n, "type"); toast(`Nr. ${p.n} war ${p.name}`, 2200); }
       else if (m.hint) m.misses++;
       m.log.push({ n: p.n, ok: clean });
       grade(p.n, clean);
@@ -776,8 +1052,9 @@
     const best = state.chain.best[g.key] || 0;
     const head = `
       <h2 class="section-title">Training</h2>
-      ${trainSeg("chain")}
-      <p class="section-sub">Nenne die Präsidenten der Reihe nach, so weit du kommst. Weißt du nicht weiter, siehst du die nächsten 3 – dann geht's von vorne los.</p>
+      ${trainSeg("marathon")}
+      ${maraModeSeg()}
+      <p class="section-sub">Kette: So weit du kommst. Beim ersten Fehler siehst du die nächsten 3 – dann geht's von vorne los.</p>
       ${rangeChips(true)}
       <div class="stats" style="margin-top:0">
         <div class="stat"><div class="v">${g.round}</div><div class="l">Runde</div></div>
@@ -795,6 +1072,7 @@
           <p style="font-weight:800;font-size:18px;margin:12px 0 0">${g.round === 1 ? "Im ersten Anlauf – stark!" : `Geschafft in ${g.round} Runden.`}</p>
         </div>
         <button class="btn red block mt" id="cAgain">Neue Kette</button>`;
+      bindMaraMode();
       $("#cAgain").onclick = () => { newChain(); renderChain(); };
       bindRange(() => { newChain(); renderChain(); });
       return;
@@ -811,6 +1089,7 @@
         </div>
         <button class="btn navy block mt" id="cRestart">↻ Von vorne beginnen</button>
         ${chainSoFar}`;
+      bindMaraMode();
       $("#cRestart").onclick = () => { g.i = 0; g.reveal = null; g.round++; renderChain(); window.scrollTo({ top: 0 }); };
       bindRange(() => { newChain(); renderChain(); });
       return;
@@ -830,6 +1109,7 @@
       </div>
       ${chainSoFar}`;
     const input = $("#cIn");
+    bindMaraMode();
     const fail = () => {
       grade(p.n, false);
       g.reveal = g.i;
@@ -844,16 +1124,17 @@
         g.i++; g.far = Math.max(g.far, g.i);
         if (g.far > (state.chain.best[g.key] || 0)) state.chain.best[g.key] = g.far;
         if (g.i >= g.seq.length) { g.done = true; state.chain.completed++; }
-        save(); renderChain();
+        save(); checkBadges(); renderChain();
         const ni = $("#cIn"); if (ni) ni.focus();
         return;
       }
       toast(wrongMsg(r.name), 2400);
+      logMiss(p.n, "type", r.name);
       fail();
     };
     bindSugg(input, $("#sugg"), submit);
     $("#cForm").onsubmit = e => { e.preventDefault(); submit(input.value); };
-    $("#cDunno").onclick = fail;
+    $("#cDunno").onclick = () => { logMiss(p.n, "type"); fail(); };
     $("#cSug").onclick = () => { state.settings.hints = !state.settings.hints; save(); renderChain(); };
     bindRange(() => { newChain(); renderChain(); });
     setTimeout(() => input.focus(), 50);
@@ -1088,8 +1369,8 @@
   // ================================================================
   // Router
   // ================================================================
-  const routes = { home: renderHome, cards: renderCards, quiz: renderQuiz, sort: renderSort, marathon: renderMarathon, chain: renderChain, lexikon: renderLexikon, timeline: renderTimeline, stats: renderStats };
-  const tabOf = { sort: "sort", marathon: "sort", chain: "sort", lexikon: "lexikon", timeline: "lexikon", stats: "lexikon" };
+  const routes = { home: renderHome, cards: renderCards, quiz: renderQuiz, sort: renderSort, marathon: renderMarathon, chain: () => { state.settings.maraMode = "chain"; save(); go("marathon"); }, lexikon: renderLexikon, errors: renderErrors, drill: renderDrill, timeline: renderTimeline, stats: renderStats };
+  const tabOf = { errors: "home", drill: "home", sort: "sort", marathon: "sort", chain: "sort", lexikon: "lexikon", timeline: "lexikon", stats: "lexikon" };
   function go(route) {
     if (!routes[route]) route = "home";
     clearTimers();
@@ -1107,14 +1388,35 @@
     let route = r.dataset.route;
     if (r.classList.contains("tab") && route === "sort" && lastTrain) route = lastTrain;
     if (r.classList.contains("tab") && route === "lexikon" && lastLex) route = lastLex;
-    if (route === "sort" || route === "marathon" || route === "chain") lastTrain = route;
+    if (route === "chain") route = "marathon";
+    if (route === "sort" || route === "marathon") lastTrain = route;
     if (route === "lexikon" || route === "timeline" || route === "stats") lastLex = route;
     go(route);
   });
   let lastTrain = null, lastLex = null;
   window.addEventListener("hashchange", () => { const r = location.hash.slice(1); if (routes[r]) go(r); });
   go(location.hash.slice(1) || "home");
-  checkBadges();
+  checkBadges(migrateBadges);
+
+  // ---------- Gedrückt-Effekt für Touch (iOS zeigt :active sonst kaum) ----------
+  (function pressFx() {
+    const SEL = ".btn, .mode, .answer, .pill, .row, .pod, .chip, .tile, .tab, .seg button, .medal, .tl-p, .sheet-close, .slot[data-unplace]";
+    let el = null, t0 = 0, x0 = 0, y0 = 0;
+    const release = () => {
+      if (!el) return;
+      const e = el; el = null;
+      setTimeout(() => e.classList.remove("pressed"), Math.max(0, 130 - (Date.now() - t0)));
+    };
+    document.addEventListener("pointerdown", ev => {
+      const t = ev.target.closest(SEL);
+      if (!t || t.disabled) return;
+      el = t; t0 = Date.now(); x0 = ev.clientX; y0 = ev.clientY;
+      t.classList.add("pressed");
+    }, { passive: true });
+    document.addEventListener("pointermove", ev => { if (el && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { el.classList.remove("pressed"); el = null; } }, { passive: true });
+    ["pointerup", "pointercancel"].forEach(n => document.addEventListener(n, release, { passive: true }));
+    document.addEventListener("touchstart", () => {}, { passive: true });   // aktiviert :active in iOS Safari
+  })();
 
   // ---------- Feste Kopfzeile: Höhe messen ----------
   const topbar = $(".topbar");
